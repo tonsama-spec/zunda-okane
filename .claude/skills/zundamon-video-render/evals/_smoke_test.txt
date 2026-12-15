@@ -1,0 +1,33 @@
+# パイプラインの疎通確認用の短い台本(寸劇形式のディレクティブを一通り使う)。
+# 音声なし(無音wav)でも build_scene.py の動作確認ができるように、セリフは6行だけ。
+# 背景・効果音・BGMは tools/fetch_assets.py で落としたものを使う。
+
+@scene: backgrounds/minchirie/in_convenience_store_day.jpg
+@bgm: ukiuki
+@se: doorchime1
+ずんだもん(嬉しい): 今日はカードで買い物するのだ!
+
+@bgm: panic
+@camera: zoom
+@telop: 手数料 3000円 | 3000
+@se: shock1
+ずんだもん(驚き): え!? {3000円|さんぜんえん}も取られてるのだ!?
+
+@camera: shake
+四国めたん(普通): それがリボ払いよ。
+
+@scene: backgrounds/minchirie/living2_night_lit.jpg
+@bgm: kaisetsu
+@money: 借りた額 | 10万円
+@money: 1年後に返す額 | 11万8千円 | bad
+@se: amount-display1
+四国めたん(普通): 1年でこれだけ増えるわ。
+
+@image: irasutoya/chokin_tsuchou.png
+ずんだもん(悲しい): 貯金が溶けていくのだ...
+
+@clear
+@bgm: maemuki
+@se: levelup1
+@camera: wide
+四国めたん(嬉しい): 次からは一括払いにしましょうね。

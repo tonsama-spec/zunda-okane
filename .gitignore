@@ -1,0 +1,39 @@
+# 依存パッケージ (npm install で復元可能)
+remotion/node_modules/
+
+# レンダリング出力 (ローカルで再生成する成果物、容量も大きい)
+remotion/out/
+
+# Remotionが読むための作業用コピー。実体は assets/ 側にあるので持ち運ばない。
+# (remotion/public/characters/ だけは立ち絵の本体なので除外しない)
+remotion/public/audio/
+remotion/public/bg/
+remotion/public/bgm/
+remotion/public/se/
+remotion/public/overlay/
+remotion/public/data/
+
+# エピソードごとの生成物 (VOICEVOXの音声と完成動画は再生成できるので持ち運ばない)
+episodes/*/audio/
+episodes/*/*.mp4
+episodes/*/preview/
+# サムネは完成画像をそのまま使うので git で持ち運ぶ (episodes/*/thumbnails/ は除外しない)
+
+# 配布元から落としてきた素材 (tools/fetch_assets.py で取り直せる)。
+# このリポジトリは公開なので、再配布禁止の素材を原本ごと置かない。
+assets/backgrounds/minchirie/
+assets/se/lab/
+assets/bgm/maou/
+
+# RemotionがダウンロードするヘッドレスChrome本体 (170MB近くあり、GitHubの100MB制限を超える)
+.remotion/
+
+# ビルドキャッシュ (webpack。レンダリングのたびに作られる)
+.cache/
+
+# Pythonのキャッシュ
+__pycache__/
+
+# OS/エディタ系
+.DS_Store
+Thumbs.db
