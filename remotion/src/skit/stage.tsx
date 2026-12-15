@@ -10,7 +10,7 @@ import {
   Easing,
 } from "remotion";
 
-export type CameraMove = "drift" | "zoom" | "wide" | "shake";
+export type CameraMove = "drift" | "zoom" | "wide" | "shake" | "zoomSolo";
 
 /**
  * カメラワーク。セリフ1本ぶんの中で、背景と立ち絵をまとめて動かす。
@@ -40,6 +40,24 @@ export const useCamera = (
     return {
       transform: `scale(${scale})`,
       transformOrigin: `${speakerSide === "right" ? 68 : 32}% bottom`,
+    };
+  }
+
+  if (move === "zoomSolo") {
+    // 自分語り(モノローグ)用。キャラのサイズを変えるのではなく、カメラだけを
+    // 強く寄せて相方を画面外に押し出す(「ずんだもんの末路」0:24〜0:27を参考)。
+    // speakerSide は呼び出し側で「独白している方のキャラ」に固定して渡す
+    // (相方が一言だけ相槌を挟む行でも、寄り先は独白側のまま変えない)。
+    // 原点は他の動きと違って bottom ではなく顔の高さ(上から30%)に置く。
+    // bottom のまま強く寄ると、脚側に引っ張られて顔が画面上に突き抜ける
+    // (2026-12-15、実際に書き出して気づいた)。
+    const scale = interpolate(p, [0, 1], [1.4, 1.9], {
+      easing: Easing.out(Easing.cubic),
+      extrapolateRight: "clamp",
+    });
+    return {
+      transform: `scale(${scale})`,
+      transformOrigin: `${speakerSide === "right" ? 84 : 16}% 30%`,
     };
   }
 

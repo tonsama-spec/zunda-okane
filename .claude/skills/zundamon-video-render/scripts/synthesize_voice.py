@@ -40,6 +40,10 @@ ENGINE = "http://127.0.0.1:50021"
 SPEAKERS: dict[str, int] = {
     "ずんだもん": 3,  # ずんだもん(ノーマル)
     "四国めたん": 2,  # 四国めたん(ノーマル)
+    # 立ち絵なしのモブ役(固定)。IDは `http://127.0.0.1:50021/speakers` で確認・変更できる。
+    "天の声": 30,  # No.7(アナウンス) — ナレーション・神視点用
+    "妻": 9,       # 波音リツ(ノーマル) — 落ち着いた大人の女性
+    "同僚": 11,    # 玄野武宏(ノーマル) — 標準的な成人男性
 }
 
 VOICE_PARAMS: dict[str, dict[str, float]] = {
@@ -47,6 +51,13 @@ VOICE_PARAMS: dict[str, dict[str, float]] = {
                    "volumeScale": 1.0, "prePhonemeLength": 0.05, "postPhonemeLength": 0.20},
     "四国めたん": {"speedScale": 1.155, "intonationScale": 1.20, "pitchScale": 0.0,
                    "volumeScale": 1.0, "prePhonemeLength": 0.05, "postPhonemeLength": 0.20},
+    # モブ役はずんだもん/めたんほど誇張しない(地の声に近い落ち着いたテンポ)。
+    "天の声": {"speedScale": 1.05, "intonationScale": 1.0, "pitchScale": 0.0,
+               "volumeScale": 1.0, "prePhonemeLength": 0.05, "postPhonemeLength": 0.20},
+    "妻": {"speedScale": 1.1, "intonationScale": 1.05, "pitchScale": 0.0,
+           "volumeScale": 1.0, "prePhonemeLength": 0.05, "postPhonemeLength": 0.20},
+    "同僚": {"speedScale": 1.1, "intonationScale": 1.05, "pitchScale": 0.0,
+             "volumeScale": 1.0, "prePhonemeLength": 0.05, "postPhonemeLength": 0.20},
 }
 DEFAULT_PARAMS = {"speedScale": 1.155, "intonationScale": 1.2, "pitchScale": 0.0,
                    "volumeScale": 1.0, "prePhonemeLength": 0.05, "postPhonemeLength": 0.2}

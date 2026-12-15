@@ -42,6 +42,11 @@ from script_format import ScriptFormatError, parse_script  # noqa: E402
 SPEAKER_KEY = {
     "ずんだもん": "zundamon",
     "四国めたん": "metan",
+    # 立ち絵なしのモブ役。表示名は data["lines"][i]["name"] にそのまま入る
+    # (Remotion側は speaker=="mob" のとき立ち絵を出さず、役名タグ付きキャプションにする)。
+    "天の声": "mob",
+    "妻": "mob",
+    "同僚": "mob",
 }
 
 # 台本に `話者(表情):` の指定が無い行の保険。上から順に当たったものを採用する。

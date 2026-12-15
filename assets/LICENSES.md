@@ -42,6 +42,8 @@
 | --- | --- | --- | --- |
 | `character-assets/zundamon/ずんだもん立ち絵素材2.3.psd` | 坂本アヒル氏(公式フリー素材) | 商用利用可。詳細は同梱の readme.txt と https://zunko.jp/guideline.html | 本紹介チャンネルからの引き継ぎ |
 | `character-assets/metan/四国めたん立ち絵素材2.1.psd` | 坂本アヒル氏(公式フリー素材) | 商用利用可。詳細は同梱の readme.txt | 本紹介チャンネルからの引き継ぎ |
+| `character-assets/ankomon/あんこもん立ち絵素材.psd` | 坂本アヒル氏(SSS合同会社様の依頼により制作) | 商用利用可・改変可。クレジット表記は任意。https://zunko.jp/guideline.html に準ずる | 2026-12-15 |
+| `character-assets/tsumugi/春日部つむぎ立ち絵素材.psd` | 坂本アヒル氏(公式フリー素材) | 商用利用可・改変可。クレジット表記は任意。公式利用規約: https://tsukushinyoki10.wixsite.com/ktsumugiofficial/利用規約 | 2026-12-15 |
 | `remotion/public/characters/zundamon/`, `metan/` | 上記PSDから `character-assets/extract_*_parts.py` で自前書き出し | 原本に準ずる | 2026-12-15 |
 
 ## 音声
@@ -110,6 +112,7 @@
 | --- | --- | --- | --- |
 | `assets/backgrounds/minchirie/*.jpg` (116点) | みんちりえ https://min-chi.material.jp/ | **商用利用可・クレジット表記不要・改変可**。素材そのものの再配布/再販は不可。1920x1080 JPEG | 2026-12-15 |
 | `assets/irasutoya/*.png` (90点) | いらすとや https://www.irasutoya.com/ | 無料。ただし**商用利用は1素材21点まで**、素材自体の販売・再配布は不可。利用規約: https://www.irasutoya.com/p/terms.html | 本紹介チャンネルからの引き継ぎ |
+| `assets/irasutoya/apron_woman_smile.png` | いらすとや https://www.irasutoya.com/2015/03/blog-post_121.html | 同上(無料・商用利用は1素材21点まで)。モブ役「妻」の立ち絵として使用。`remotion/public/characters/mob/wife_apron_woman.png` に同じ画像のgit管理コピーあり | 2026-12-15 |
 | `assets/backgrounds/study_room_night.png` | (本紹介チャンネルからの引き継ぎ。生成画像の可能性あり) | **要確認** | — |
 | `assets/backgrounds/rokunin-no-usotsuki.png` | (同上) | **要確認** | — |
 

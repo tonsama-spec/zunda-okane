@@ -136,6 +136,108 @@ export const SpeechBubble: React.FC<{
   );
 };
 
+// ---------------------------------------------------------------- 声のみ(立ち絵なし)
+
+/**
+ * 天の声・電話口・画面に出てこない人物のセリフ用。SpeechBubbleと違って特定の
+ * キャラに紐付かないので、しっぽを付けず中央固定にし、代わりに役名を小さいタグで
+ * 添える(誰の声か分かるように)。枠線を点線にして「体が無い」ことを示す。
+ */
+export const VoiceCaption: React.FC<{
+  text: string;
+  name: string;
+  top: number;
+  durationFrames: number;
+  portrait?: string;
+}> = ({ text, name, top, durationFrames, portrait }) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const chunks = React.useMemo(() => splitText(text, MAX_BUBBLE_CHARS), [text]);
+
+  let shown = chunks[0] ?? text;
+  if (chunks.length > 1) {
+    const totalChars = chunks.reduce((sum, c) => sum + c.length, 0);
+    let acc = 0;
+    for (let i = 0; i < chunks.length; i++) {
+      acc += Math.round((durationFrames * chunks[i].length) / totalChars);
+      if (frame < acc || i === chunks.length - 1) {
+        shown = chunks[i];
+        break;
+      }
+    }
+  }
+
+  const pop = interpolate(frame, [0, Math.round(0.16 * fps)], [0.88, 1], {
+    easing: Easing.bezier(0.16, 1, 0.3, 1),
+    extrapolateLeft: "clamp",
+    extrapolateRight: "clamp",
+  });
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        top,
+        left: "50%",
+        maxWidth: 820,
+        zIndex: 12,
+        transform: `translateX(-50%) scale(${pop})`,
+        transformOrigin: "center bottom",
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        gap: 10,
+      }}
+    >
+      {portrait ? (
+        <div
+          style={{
+            width: 230,
+            height: 230,
+            borderRadius: "50%",
+            background: "#ffffff",
+            border: `7px solid ${COLORS.mob}`,
+            boxShadow: "0 10px 24px rgba(0,0,0,.4)",
+            overflow: "hidden",
+          }}
+        >
+          <Img src={staticFile(portrait)} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+        </div>
+      ) : null}
+      <div
+        style={{
+          background: COLORS.mob,
+          color: "#ffffff",
+          fontFamily: FONT,
+          fontWeight: 700,
+          fontSize: 28,
+          padding: "4px 22px",
+          borderRadius: 999,
+          boxShadow: "0 6px 16px rgba(0,0,0,.35)",
+        }}
+      >
+        {name}
+      </div>
+      <div
+        style={{
+          background: "#ffffff",
+          border: `7px dashed ${COLORS.mob}`,
+          borderRadius: 30,
+          padding: "20px 32px",
+          fontFamily: FONT,
+          fontWeight: 800,
+          fontSize: 48,
+          lineHeight: 1.35,
+          color: COLORS.ink,
+          boxShadow: "0 12px 28px rgba(0,0,0,.4)",
+        }}
+      >
+        {shown}
+      </div>
+    </div>
+  );
+};
+
 // ---------------------------------------------------------------- デカ文字テロップ
 
 /**

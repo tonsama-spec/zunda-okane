@@ -14,6 +14,17 @@
 
 `#` から始まる行はコメント、空行は無視。
 
+## 立ち絵なしのモブ役
+
+    天の声: ナレーション的な一言
+    妻: 電話口からの一言
+    同僚: 画面に出てこない同僚の一言
+
+`天の声` / `妻` / `同僚` は立ち絵を持たない固定の声(Remotion側では話者名タグ付きの
+点線キャプションになる)。声の割り当ては `synthesize_voice.py` の `SPEAKERS` を見る。
+新しい役を増やすときは `synthesize_voice.py`(SPEAKERS/VOICE_PARAMS)と
+`build_scene.py`(SPEAKER_KEY、"mob" にマップする)の両方に登録する。
+
 ## 0. 表情指定 話者(表情)
 
 話者名の後ろに括弧で表情を書くと、その行の立ち絵が切り替わる。
@@ -106,10 +117,12 @@ VOICEVOXが固有名詞や難読語を読み間違えるのを、字幕をひら
 
     @camera: zoom
         そのセリフのカメラワーク。
-          zoom  … 寄る(詰め寄る・強調)
-          wide  … 引く(場面を見せる・落ち着く)
-          shake … 揺れる(衝撃・ショック)
-          drift … ゆっくり流れる(既定。何も書かないとこれ)
+          zoom     … 寄る(詰め寄る・強調)
+          wide     … 引く(場面を見せる・落ち着く)
+          shake    … 揺れる(衝撃・ショック)
+          drift    … ゆっくり流れる(既定。何も書かないとこれ)
+          zoomSolo … (2026-12-15時点、台本では未使用。試作したが見た目が
+                     イメージと違ったため保留中。値としては受け付ける)
         **何も書かなければ drift が掛かる**ので、普通のセリフには書かなくてよい。
 
     @se: shock1
@@ -150,7 +163,7 @@ PERSISTENT_DIRECTIVES = ("scene", "bgm", "image", "bullet", "money", "clear")
 ONESHOT_DIRECTIVES = ("telop", "camera", "se")
 KNOWN_DIRECTIVES = PERSISTENT_DIRECTIVES + ONESHOT_DIRECTIVES
 
-CAMERA_MOVES = ("zoom", "wide", "shake", "drift")
+CAMERA_MOVES = ("zoom", "wide", "shake", "drift", "zoomSolo")
 MONEY_TONES = ("good", "bad", "plain")
 
 

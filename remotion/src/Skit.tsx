@@ -3,8 +3,8 @@ import { z } from "zod";
 import { AbsoluteFill, Audio, Sequence, interpolate, staticFile, useVideoConfig } from "remotion";
 import { SkitCharacter, type CharLayout } from "./skit/characters";
 import { Background, SceneCut, useCamera, type CameraMove } from "./skit/stage";
-import { CenterOverlay, SpeechBubble, Telop, type Overlay } from "./skit/overlays";
-import { FONT, SIDE_OF, colorOf, type Emotion, type Speaker } from "./skit/theme";
+import { CenterOverlay, SpeechBubble, Telop, VoiceCaption, type Overlay } from "./skit/overlays";
+import { FONT, SIDE_OF, colorOf, MOB_PORTRAITS, type Emotion, type Speaker } from "./skit/theme";
 
 // build_scene.py が台本から作る JSON をそのまま受け取る。
 const bulletItemSchema = z.object({ text: z.string(), icon: z.string().nullable().optional() });
@@ -24,7 +24,8 @@ const overlaySchema = z.discriminatedUnion("type", [
 const emotionSchema = z.enum(["normal", "happy", "surprised", "sad", "angry"]);
 
 const lineSchema = z.object({
-  speaker: z.enum(["zundamon", "metan"]),
+  // "mob" = 立ち絵なしの声のみの役(天の声・妻・同僚など)。name に表示名が入る。
+  speaker: z.enum(["zundamon", "metan", "mob"]),
   name: z.string(),
   text: z.string(),
   audio: z.string(), // public/ からの相対パス
@@ -32,7 +33,7 @@ const lineSchema = z.object({
   emotion: emotionSchema.default("normal"),
   bg: z.string(), // そのセリフ時点の背景 (public/ からの相対パス)
   bgm: z.string().optional(), // そのセリフ時点のBGM (public/ からの相対パス)
-  camera: z.enum(["drift", "zoom", "wide", "shake"]).default("drift"),
+  camera: z.enum(["drift", "zoom", "wide", "shake", "zoomSolo"]).default("drift"),
   telop: z.object({ text: z.string(), emphasis: z.string().nullable().optional() }).optional(),
   se: z.string().optional(), // public/ からの相対パス
   overlay: overlaySchema.optional(),
@@ -65,30 +66,21 @@ export const getTotalDurationInSeconds = (lines: SkitProps["lines"]): number =>
 
 // ---------------------------------------------------------------- 立ち絵の構図
 //
-// 位置も大きさも固定しない。喋っている側は一歩前に出て大きくなり、聞いている側は
-// 下がって小さくなる。中央にパネル(@image / @bullet / @money)を出すセリフでは、
-// 両方を小さくして真ん中を空ける。
+// 大きさは話者交代では変えない(しゃべるたびに伸び縮みするとちらついて見える、
+// 2026-12-15にユーザー指摘で変更)。変わるのは中央にパネル(@image / @bullet /
+// @money)を出すかどうかだけ。誰が喋っているかは吹き出し・表情・口パクで示す。
 //
 // 「でかでか構図」はキャラの全身を画面の高さいっぱいに描き、脚を画面下端の外に
 // 沈めて見切れさせる(顔を大きく見せるため)。bottomOffset が負の値なのはそのため。
 // sideOffset を大きく負にすると顔が画面端で切れる。聞き役を -170 にしたら、めたんの
 // 顔が左端で半分切れた(2026-12-15、実際に書き出して気づいた)。見切れさせるのは
 // 脚(bottomOffset)だけにして、左右は体の端が少しはみ出す程度にとどめる。
-const LAYOUT: Record<"bigSpeak" | "bigListen" | "panelSpeak" | "panelListen", CharLayout> = {
-  bigSpeak: { height: 1340, sideOffset: -20, bottomOffset: -330 },
-  bigListen: { height: 1120, sideOffset: -50, bottomOffset: -235 },
-  panelSpeak: { height: 840, sideOffset: -10, bottomOffset: -110 },
-  panelListen: { height: 730, sideOffset: -20, bottomOffset: -80 },
+const LAYOUT: Record<"big" | "panel", CharLayout> = {
+  big: { height: 1120, sideOffset: -50, bottomOffset: -235 },
+  panel: { height: 730, sideOffset: -20, bottomOffset: -80 },
 };
 
-const layoutFor = (speaking: boolean, hasPanel: boolean): CharLayout =>
-  hasPanel
-    ? speaking
-      ? LAYOUT.panelSpeak
-      : LAYOUT.panelListen
-    : speaking
-      ? LAYOUT.bigSpeak
-      : LAYOUT.bigListen;
+const layoutFor = (hasPanel: boolean): CharLayout => (hasPanel ? LAYOUT.panel : LAYOUT.big);
 
 type Seg = {
   line: SkitProps["lines"][number];
@@ -102,6 +94,7 @@ type Seg = {
   sceneChanged: boolean;
   isNewOverlay: boolean;
   newIndex: number;
+  cameraAnchorSide: "left" | "right" | null;
 };
 
 const EmptyNotice: React.FC = () => (
@@ -143,9 +136,14 @@ export const Skit: React.FC<SkitProps> = ({
   let lastZundamon: Emotion = initialZundamonEmotion;
   let lastMetan: Emotion = initialMetanEmotion;
   let prevLayout: Record<Speaker, CharLayout> = {
-    zundamon: layoutFor(false, false),
-    metan: layoutFor(false, false),
+    zundamon: layoutFor(false),
+    metan: layoutFor(false),
   };
+  // zoomSolo(自分語り)の寄り先は、このセリフの話者ではなく「独白を始めた方」に
+  // 固定する。相方が一言だけ相槌を挟む行にも zoomSolo が付くことがあるため、
+  // そのときは寄り先を据え置く(コマごとに話者側へ振れ直すと独白の最中にカメラが
+  // 揺れ戻ってしまう)。zoomSolo 以外のカメラ値が来たら連続は途切れたとみなす。
+  let zoomSoloAnchor: "left" | "right" | null = null;
 
   // セリフの開始フレームは、秒の累計を先に全部出してから丸める。セリフごとに
   // 個別に Math.round すると隣り合う Sequence の境界が1フレームずれ、その1フレーム
@@ -162,14 +160,23 @@ export const Skit: React.FC<SkitProps> = ({
     const prevZ = lastZundamon;
     const prevM = lastMetan;
 
+    // "mob"(立ち絵なし)の行では、聞き役2人の表情はどちらも変えずに持ち越す。
     if (line.speaker === "zundamon") lastZundamon = line.emotion;
-    else lastMetan = line.emotion;
+    else if (line.speaker === "metan") lastMetan = line.emotion;
+
+    if (line.camera === "zoomSolo") {
+      if (zoomSoloAnchor === null) {
+        zoomSoloAnchor =
+          line.speaker === "zundamon" || line.speaker === "metan" ? SIDE_OF[line.speaker] : "right";
+      }
+    } else {
+      zoomSoloAnchor = null;
+    }
+    const cameraAnchorSide = zoomSoloAnchor;
 
     const hasPanel = !!line.overlay;
-    const layout: Record<Speaker, CharLayout> = {
-      zundamon: layoutFor(line.speaker === "zundamon", hasPanel),
-      metan: layoutFor(line.speaker === "metan", hasPanel),
-    };
+    const charLayout = layoutFor(hasPanel);
+    const layout: Record<Speaker, CharLayout> = { zundamon: charLayout, metan: charLayout };
 
     // 中央の表示は複数セリフにまたがるので、「このセリフで新しく出たのか」を判定する。
     const isNewOverlay = !!line.overlay && (!prev?.overlay || prev.overlay.type !== line.overlay.type);
@@ -196,6 +203,7 @@ export const Skit: React.FC<SkitProps> = ({
       sceneChanged: !!prev && prev.bg !== line.bg,
       isNewOverlay,
       newIndex,
+      cameraAnchorSide,
     };
     prevLayout = layout;
     return seg;
@@ -265,8 +273,12 @@ const SkitScene: React.FC<{ seg: Seg; index: number; bgVolume: number; fallbackB
   fallbackBg,
 }) => {
   const { line } = seg;
-  const speakerSide = SIDE_OF[line.speaker as Speaker];
-  const camera = useCamera(line.camera as CameraMove, speakerSide, seg.dur);
+  // "mob"(立ち絵なし)は画面上の体を持たないので、カメラの寄り方向だけ既定値にする。
+  const speakerSide: "left" | "right" =
+    line.speaker === "zundamon" || line.speaker === "metan" ? SIDE_OF[line.speaker] : "right";
+  // zoomSolo の寄り先は seg.cameraAnchorSide (独白を始めた方に固定) を使う。
+  // 吹き出しの左右(speakerSide)はこのセリフの話者のまま変えない。
+  const camera = useCamera(line.camera as CameraMove, seg.cameraAnchorSide ?? speakerSide, seg.dur);
   const bubbleTop = line.overlay ? 700 : 620;
 
   return (
@@ -307,13 +319,23 @@ const SkitScene: React.FC<{ seg: Seg; index: number; bgVolume: number; fallbackB
         isNew={seg.isNewOverlay}
         newIndex={seg.newIndex}
       />
-      <SpeechBubble
-        text={line.text}
-        color={colorOf(line.speaker as Speaker)}
-        side={speakerSide}
-        top={bubbleTop}
-        durationFrames={seg.dur}
-      />
+      {line.speaker === "mob" ? (
+        <VoiceCaption
+          text={line.text}
+          name={line.name}
+          top={bubbleTop}
+          durationFrames={seg.dur}
+          portrait={MOB_PORTRAITS[line.name]}
+        />
+      ) : (
+        <SpeechBubble
+          text={line.text}
+          color={colorOf(line.speaker)}
+          side={speakerSide}
+          top={bubbleTop}
+          durationFrames={seg.dur}
+        />
+      )}
       {line.telop ? (
         <Telop text={line.telop.text} emphasis={line.telop.emphasis} durationFrames={seg.dur} />
       ) : null}

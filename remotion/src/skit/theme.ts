@@ -7,6 +7,7 @@ export const FONT = "'Yu Gothic', 'YuGothic', 'Meiryo', sans-serif";
 export const COLORS = {
   zundamon: "#88c66a", // ずんだもん = 緑
   metan: "#ec8e9e", // 四国めたん = ピンク
+  mob: "#8a8f98", // 立ち絵なしのモブ役(天の声・妻・同僚など) = グレー
   bad: "#e0394b", // 痛い数字 = 赤
   good: "#2f9e5f", // 得する数字 = 緑
   ink: "#1d1d1f", // 本文の黒
@@ -29,6 +30,13 @@ export const SIDE_OF: Record<Speaker, "left" | "right"> = {
 };
 
 export const colorOf = (speaker: Speaker): string => COLORS[speaker];
+
+// "mob"(立ち絵なし)役のうち、見た目(いらすとや等の静止画)を持つものだけここに登録する。
+// 無い役(天の声・同僚など)は VoiceCaption がそのまま声だけのキャプションを出す。
+// キーは台本の話者名(= data の name)。
+export const MOB_PORTRAITS: Record<string, string> = {
+  妻: "characters/mob/wife_apron_woman.png",
+};
 
 // 半角数字 -> 全角 (日本語の文字と字面をそろえる)
 export const toFullWidthDigits = (s: string): string =>
