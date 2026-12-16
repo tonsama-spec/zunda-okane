@@ -121,7 +121,8 @@ VOICEVOXが固有名詞や難読語を読み間違えるのを、字幕をひら
 
     @telop: 大失敗なのだ
         画面いっぱいのデカ文字テロップ。ずんだもんがやらかした瞬間に1回だけ使う。
-        **1本の動画で3回まで。** 多用すると効かなくなる。
+        **回数の上限は無い。衝撃的な数字が出たときに使う。**
+        ただし多用すると効かなくなるので、画面の数字を読み上げるだけの行には付けない。
 
     @telop: 手数料 3000円 | 3000
         `|` のあとに文字を書くと、その部分だけアクセント色(赤)になる。
@@ -139,6 +140,20 @@ VOICEVOXが固有名詞や難読語を読み間違えるのを、字幕をひら
     @se: shock1
         効果音を鳴らす(`assets/se/` 以下を名前で再帰的に探すのでフォルダ名は要らない)。
         一覧は assets/LICENSES.md を参照。
+
+    @exit: 同僚
+        **その役をこのセリフで画面外へ去らせる。** 立ち位置の外側へスライドアウトし、
+        退場の効果音が鳴る。以降その場面には出てこない。
+        去ると言ったセリフの**次の行**に書く(言い終わってから去るため):
+
+            同僚: あ、用事思い出したから失礼するっす
+            @exit: 同僚
+            ずんだもん(驚き): 逃げたのだ!?
+
+        役名は話者名と同じ綴りで書く(`ずんだもん` / `四国めたん` / `同僚` など)。
+        **指示が無ければ誰も去らない。** 黙ったまま最後までいる演出が普通にあるので、
+        「最後に喋ったから帰るだろう」という推測はしない。
+        登場(スライドイン)は指示不要で、その場面で最初に喋った行から自動で入る。
 
 画像・背景のパスは `assets/` フォルダからの相対パスで書く
 (例: `backgrounds/konbini.png`)。効果音だけは拡張子なしの名前で書く。
@@ -171,7 +186,7 @@ READING_RE = re.compile(r"\{([^{}|]*)\|([^{}|]*)\}")
 
 # 表示が続くもの / その1セリフだけのもの
 PERSISTENT_DIRECTIVES = ("scene", "bgm", "image", "bullet", "money", "graph", "clear")
-ONESHOT_DIRECTIVES = ("telop", "camera", "se")
+ONESHOT_DIRECTIVES = ("telop", "camera", "se", "exit")
 KNOWN_DIRECTIVES = PERSISTENT_DIRECTIVES + ONESHOT_DIRECTIVES
 
 CAMERA_MOVES = ("zoom", "wide", "shake", "drift", "zoomSolo")
@@ -195,6 +210,7 @@ class Line:
     camera: str = "drift"  # カメラワーク
     telop: dict | None = None  # デカ文字テロップ {"text": ..., "emphasis": ...}
     se: str | None = None  # 効果音の名前 (拡張子なし)
+    exit: str | None = None  # このセリフで画面外へ去る役名
 
 
 _SUBTITLE_PUNCT = str.maketrans({"!": "！", "?": "？"})
@@ -315,6 +331,7 @@ def parse_text(text: str, *, warn: bool = True) -> list[Line]:
     camera = "drift"
     telop: dict | None = None
     se: str | None = None
+    exit_role: str | None = None
 
     for lineno, raw in enumerate(text.splitlines(), start=1):
         s = raw.strip()
@@ -331,6 +348,12 @@ def parse_text(text: str, *, warn: bool = True) -> list[Line]:
                     f"{lineno}行目: 不明なディレクティブ @{key} "
                     f"(使えるのは {', '.join('@' + k for k in KNOWN_DIRECTIVES)})"
                 )
+
+            if key == "exit":
+                if not arg:
+                    raise ScriptFormatError(f"{lineno}行目: @exit: に役名がありません")
+                exit_role = arg
+                continue
 
             if key == "clear":
                 overlay, bullets, moneys = None, [], []
@@ -405,10 +428,11 @@ def parse_text(text: str, *, warn: bool = True) -> list[Line]:
                 camera=camera,
                 telop=telop,
                 se=se,
+                exit=exit_role,
             )
         )
         # 瞬間的な演出は1セリフで使い切る。
-        camera, telop, se = "drift", None, None
+        camera, telop, se, exit_role = "drift", None, None, None
 
     return out
 

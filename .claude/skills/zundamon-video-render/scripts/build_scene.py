@@ -66,6 +66,11 @@ IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp")
 VIDEO_EXTS = (".mp4", ".mov", ".webm", ".mkv")
 SE_EXTS = (".mp3", ".wav", ".m4a", ".ogg")
 
+# 立ち絵が画面外から入る/出るときに自動で鳴らす効果音(効果音ラボ)。
+# 台本の @se とは別枠で、作者が書かなくても鳴る。
+ENTRANCE_SE = "machdash1"  # 超高速ダッシュ。シャッと入ってくる
+EXIT_SE = "flee1"          # ピューンと逃げる。画面外へ消える
+
 
 def detect_emotion(text: str) -> str:
     for emo, kws in EMO_KEYWORDS.items():
@@ -133,6 +138,14 @@ def main():
     if unknown:
         raise SystemExit(f"SPEAKER_KEYに未登録の話者があります: {unknown}")
 
+    # @exit の役名は話者名と同じ綴りで書く。間違っていると黙って無視されてしまうので先に弾く。
+    bad_exit = sorted({l.exit for l in items if l.exit and l.exit not in SPEAKER_KEY})
+    if bad_exit:
+        raise SystemExit(
+            f"@exit の役名が話者名と一致しません: {bad_exit}  "
+            f"使える役名: {', '.join(SPEAKER_KEY)}"
+        )
+
     if not bg_src.is_file():
         raise SystemExit(f"--bg の背景ファイルが見つかりません: {bg_src}")
 
@@ -163,6 +176,10 @@ def main():
                 bucket[audio_name] = hits[0]
                 return
         missing.append(f"{kind}/{audio_name}.mp3")
+
+    # キャラの出入りで自動で鳴らす効果音。台本には書かない。
+    _find_audio("se", ENTRANCE_SE, needed_se)
+    _find_audio("se", EXIT_SE, needed_se)
 
     for l in items:
         if l.bg:
@@ -290,6 +307,8 @@ def main():
             entry["telop"] = l.telop
         if l.se:
             entry["se"] = se_rel[l.se]
+        if l.exit:
+            entry["exit"] = l.exit
         if l.overlay:
             ov = dict(l.overlay)
             if ov["type"] == "image":
@@ -308,6 +327,8 @@ def main():
     data = {
         "bg": default_bg_rel,
         "bgVolume": args.bg_volume,
+        "entranceSe": se_rel.get(ENTRANCE_SE),
+        "exitSe": se_rel.get(EXIT_SE),
         "bgmVolume": args.bgm_volume,
         "lines": lines,
     }
@@ -333,10 +354,10 @@ def main():
         print(f"  効果音: {', '.join(sorted(se_rel))}")
     if overlay_rel:
         print(f"  画面指示の画像: {len(overlay_rel)} 件 -> {rem / 'public' / 'overlay' / name}")
+    # @telop の回数は警告しない(2026-12-16にルール変更。衝撃的な数字が出たら出してよい)。
     telops = sum(1 for l in lines if l.get("telop"))
-    if telops > 3:
-        print(f"[warn] @telop が {telops} 回あります。デカ文字は1本3回までが目安です"
-              f"(多用すると効かなくなる)。")
+    if telops:
+        print(f"  デカ文字(@telop): {telops} 回")
     print("\n次のコマンドで書き出せます:")
     print(f"  cd {rem} && npx remotion render Skit ../episodes/{name}/{name}.mp4 "
           f"--props=public/data/{name}.json")

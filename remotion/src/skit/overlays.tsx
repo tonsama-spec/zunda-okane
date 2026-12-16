@@ -72,31 +72,36 @@ const splitText = (
   return chunks.filter(Boolean);
 };
 
-/** しっぽ(フチの三角 + 白の三角を重ねて、フチだけ残す)。 */
+/**
+ * しっぽ(フチの三角 + 白の三角を重ねて、フチだけ残す)。
+ *
+ * **上向き。** 吹き出しはキャラの下に出るので、しっぽは上のキャラを指す
+ * (2026-12-16にユーザー指摘で下向きから変更)。
+ */
 const BubbleTail: React.FC<{ color: string; side: "left" | "right" }> = ({ color, side }) => (
   <>
     <div
       style={{
         position: "absolute",
-        bottom: -26,
+        top: -26,
         [side]: 64,
         width: 0,
         height: 0,
         borderLeft: "18px solid transparent",
         borderRight: "18px solid transparent",
-        borderTop: `26px solid ${color}`,
+        borderBottom: `26px solid ${color}`,
       }}
     />
     <div
       style={{
         position: "absolute",
-        bottom: -15,
+        top: -15,
         [side]: 71,
         width: 0,
         height: 0,
         borderLeft: "11px solid transparent",
         borderRight: "11px solid transparent",
-        borderTop: "17px solid #ffffff",
+        borderBottom: "17px solid #ffffff",
       }}
     />
   </>
@@ -186,17 +191,8 @@ export const SpeechBubble: React.FC<{
       }}
     >
       {(() => {
-        // 出るときだけ小さく弾ませる(切り替わりの瞬間と絵のタイミングを合わせる)。
-        const pop = interpolate(
-          frame - appearFrom(index),
-          [0, Math.round(0.16 * fps)],
-          [0.88, 1],
-          {
-            easing: Easing.bezier(0.16, 1, 0.3, 1),
-            extrapolateLeft: "clamp",
-            extrapolateRight: "clamp",
-          }
-        );
+        // **出現アニメーションは付けない。** 拡大しながら出すと、セリフが変わる
+        // たびに目がちらつく(2026-12-16にユーザー指摘)。パッと出してパッと消す。
         return (
           <div
             style={{
@@ -211,8 +207,6 @@ export const SpeechBubble: React.FC<{
               lineHeight: 1.35,
               color: COLORS.ink,
               boxShadow: "0 12px 28px rgba(0,0,0,.4)",
-              transform: `scale(${pop})`,
-              transformOrigin: centerX ? "center bottom" : `${side} bottom`,
             }}
           >
             {/* 文ごとに行を分け、文中は文節単位でしか折り返さないようにする */}
@@ -265,12 +259,6 @@ export const VoiceCaption: React.FC<{
     }
   }
 
-  const pop = interpolate(frame, [0, Math.round(0.16 * fps)], [0.88, 1], {
-    easing: Easing.bezier(0.16, 1, 0.3, 1),
-    extrapolateLeft: "clamp",
-    extrapolateRight: "clamp",
-  });
-
   return (
     <div
       style={{
@@ -282,7 +270,7 @@ export const VoiceCaption: React.FC<{
         left: "50%",
         maxWidth: 1180,
         zIndex: 12,
-        transform: `translateX(-50%) scale(${pop})`,
+        transform: "translateX(-50%)",
         transformOrigin: "center bottom",
         display: "flex",
         flexDirection: "column",

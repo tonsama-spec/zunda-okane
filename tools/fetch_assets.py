@@ -178,6 +178,10 @@ SOUND_EFFECTS: list[tuple[str, str, str]] = [
     ("anime", "sceneswitch1", "シーン切り替え。@scene の場面転換"),
     ("anime", "jean1", "ジャン。何かを出す(旧 jaan.mp3 の原本)"),
     ("anime", "nyu1", "ニュッ。登場(旧 nyu.mp3 の原本)"),
+    # 立ち絵の出入り (Skit.tsx が自動で鳴らす。台本の @se とは別枠)
+    ("anime", "machdash1", "超高速ダッシュ。キャラが画面外からシャッと入ってくる"),
+    ("anime", "pa1", "パッ。登場の候補(machdash1 より軽い)"),
+    ("anime", "flee1", "ピューンと逃げる。キャラが画面外へ消える"),
     # ずんだもんの反応 (anime)
     ("anime", "surprise1", "驚く"),
     ("anime", "despair1", "絶望。請求額を見て崩れ落ちる"),

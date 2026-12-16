@@ -2,7 +2,13 @@ import React from "react";
 import { z } from "zod";
 import { AbsoluteFill, Audio, Sequence, interpolate, staticFile, useVideoConfig } from "remotion";
 import { SkitCharacter, MobPortrait, type CharLayout } from "./skit/characters";
-import { Background, SceneCut, useCamera, type CameraMove } from "./skit/stage";
+import {
+  Background,
+  SceneCut,
+  useCamera,
+  type CameraMove,
+  type DriftScope,
+} from "./skit/stage";
 import { CenterOverlay, SpeechBubble, Telop, VoiceCaption, type Overlay } from "./skit/overlays";
 import {
   FONT,
@@ -58,6 +64,8 @@ const lineSchema = z.object({
   camera: z.enum(["drift", "zoom", "wide", "shake", "zoomSolo"]).default("drift"),
   telop: z.object({ text: z.string(), emphasis: z.string().nullable().optional() }).optional(),
   se: z.string().optional(), // public/ からの相対パス
+  // @exit: このセリフで画面外へ去る役名(話者名と同じ綴り)
+  exit: z.string().optional(),
   overlay: overlaySchema.optional(),
 });
 
@@ -65,6 +73,10 @@ export const skitSchema = z.object({
   bg: z.string(), // 最初の背景 (台本に @scene が無いときはこれだけを使う)
   bgVolume: z.number().default(0.18),
   bgm: z.string().optional(), // 既定のBGM (最初の @bgm より前で鳴らす曲)
+  // 立ち絵が場面の途中からスライドインするときに鳴らす効果音。build_scene.py が常に入れる。
+  entranceSe: z.string().optional(),
+  // 立ち絵が画面外へ消えるときに鳴らす効果音。
+  exitSe: z.string().optional(),
   bgmVolume: z.number().default(0.0768),
   // 誰も喋る前の立ち絵の表情。
   initialZundamonEmotion: emotionSchema.default("normal"),
@@ -97,9 +109,15 @@ export const getTotalDurationInSeconds = (lines: SkitProps["lines"]): number =>
 // sideOffset を大きく負にすると顔が画面端で切れる。聞き役を -170 にしたら、めたんの
 // 顔が左端で半分切れた(2026-12-15、実際に書き出して気づいた)。見切れさせるのは
 // 脚(bottomOffset)だけにして、左右は体の端が少しはみ出す程度にとどめる。
-const LAYOUT: Record<"duo" | "duoPanel" | "solo" | "soloPanel", CharLayout> = {
+const LAYOUT: Record<
+  "duo" | "duoPanel" | "solo" | "soloPanel" | "trio" | "trioPanel",
+  CharLayout
+> = {
   // 2人が会話している場面。腰から上くらいが入る大きさ。
-  duo: { height: 1320, sideOffset: -70, bottomOffset: -400 },
+  duo: { height: 1320, sideOffset: 20, bottomOffset: -400 },
+  // 3人並ぶとき。2人のときより小さくして左右へ逃がし、真ん中にもう1人ぶんを空ける。
+  trio: { height: 1150, sideOffset: -40, bottomOffset: -330 },
+  trioPanel: { height: 1150, sideOffset: -300, bottomOffset: -640 },
   // パネルがあるときも**キャラの大きさは変えない**(小さくすると紙芝居に戻る。
   // 2026-12-16にユーザー指摘)。代わりに下へ沈めて、中央上にパネルの場所を空ける。
   duoPanel: { height: 1320, sideOffset: -260, bottomOffset: -700 },
@@ -113,6 +131,8 @@ const LAYOUT: Record<"duo" | "duoPanel" | "solo" | "soloPanel", CharLayout> = {
 // いらすとやのモブ(同僚など)は顔だけの素材なので、床に立たせると小人に見える。
 // **ずんだもんの顔と同じ高さに顔が来るように**浮かせて置き、吹き出しはその下に出す。
 const PORTRAIT_H = 620;
+/** 顔画像モブの画面端からの距離。立ち絵と同じくらいの間隔で並ぶように決めてある。 */
+const PORTRAIT_SIDE = 160;
 /** 立ち絵の上端から 23.5% あたりが顔の中心。そこに合わせた bottom を返す。 */
 const portraitBottom = (lay: CharLayout): number => {
   const topY = 1080 - lay.bottomOffset - lay.height;
@@ -120,14 +140,12 @@ const portraitBottom = (lay: CharLayout): number => {
   return Math.round(1080 - (faceY + PORTRAIT_H / 2));
 };
 
-const layoutFor = (hasPanel: boolean, solo: boolean): CharLayout =>
-  solo
-    ? hasPanel
-      ? LAYOUT.soloPanel
-      : LAYOUT.solo
-    : hasPanel
-      ? LAYOUT.duoPanel
-      : LAYOUT.duo;
+/** 画面にいる人数(1/2/3)と、中央が埋まっているかで構図を選ぶ。 */
+const layoutFor = (hasPanel: boolean, figures: number): CharLayout => {
+  if (figures >= 3) return hasPanel ? LAYOUT.trioPanel : LAYOUT.trio;
+  if (figures === 1) return hasPanel ? LAYOUT.soloPanel : LAYOUT.solo;
+  return hasPanel ? LAYOUT.duoPanel : LAYOUT.duo;
+};
 
 type Seg = {
   line: SkitProps["lines"][number];
@@ -143,8 +161,30 @@ type Seg = {
   // 立ち絵を左右どちらに置くか。一人語り+パネルのときだけ右に寄せるので、
   // SIDE_OF の既定から外れることがある。
   charSide: Record<Speaker, "left" | "right">;
+  /** `drift` を場面単位で連続させるための情報。 */
+  drift: DriftScope;
   /** 顔画像を持つモブ役(同僚など)。その場面にいるあいだ立たせる。 */
-  portrait: { src: string; side: "left" | "right"; speaking: boolean } | null;
+  portrait: {
+    src: string;
+    side: "left" | "right";
+    speaking: boolean;
+    /** 3人並ぶときは画面中央に置く */
+    center: boolean;
+  } | null;
+  /**
+   * このセリフで**画面に入ってくる**キャラ。場面の途中から加わったときだけ true。
+   * 画面外からスライドインして、登場の効果音が鳴る。
+   * 場面の頭から喋っているキャラは「最初からそこにいる」扱いなので false。
+   */
+  entering: { zundamon: boolean; metan: boolean; portrait: boolean };
+  /**
+   * このセリフで**画面外へ出ていく**キャラ。
+   *
+   * 退場するのは「**その場面の途中から入ってきた人**」だけ。立ち寄っただけなので、
+   * 用が済んだら帰る。場面の頭からいる人(その場の主)は黙っていても消さない。
+   * ずんだもん・めたん・あんこもん、誰でも対象になる(入ってきたかどうかで決まる)。
+   */
+  exiting: { zundamon: boolean; metan: boolean; portrait: boolean };
   layout: Record<Speaker, CharLayout>;
   prevLayout: Record<Speaker, CharLayout>;
   sceneChanged: boolean;
@@ -179,6 +219,8 @@ export const Skit: React.FC<SkitProps> = ({
   bgVolume,
   bgm,
   bgmVolume,
+  entranceSe,
+  exitSe,
   initialZundamonEmotion,
   initialMetanEmotion,
   lines,
@@ -192,8 +234,8 @@ export const Skit: React.FC<SkitProps> = ({
   let lastZundamon: Emotion = initialZundamonEmotion;
   let lastMetan: Emotion = initialMetanEmotion;
   let prevLayout: Record<Speaker, CharLayout> = {
-    zundamon: layoutFor(false, false),
-    metan: layoutFor(false, false),
+    zundamon: layoutFor(false, 2),
+    metan: layoutFor(false, 2),
   };
   // zoomSolo(自分語り)の寄り先は、このセリフの話者ではなく「独白を始めた方」に
   // 固定する。相方が一言だけ相槌を挟む行にも zoomSolo が付くことがあるため、
@@ -209,21 +251,71 @@ export const Skit: React.FC<SkitProps> = ({
   //   - 場面が変われば、その場面にいないキャラは残らない
   const sceneVisible: Record<Speaker, boolean>[] = new Array(lines.length);
   const scenePortraitName: (string | null)[] = new Array(lines.length);
+  const sceneEntering: { zundamon: boolean; metan: boolean; portrait: boolean }[] =
+    new Array(lines.length);
+  const sceneExiting: { zundamon: boolean; metan: boolean; portrait: boolean }[] =
+    new Array(lines.length);
+  /** 各セリフが属する場面(同じ背景が続く区間)の [最初の行, 最後の行]。 */
+  const sceneRange: [number, number][] = new Array(lines.length);
   for (let s = 0; s < lines.length; ) {
     let e = s;
     while (e + 1 < lines.length && (lines[e + 1].bg ?? "") === (lines[s].bg ?? "")) e++;
-    const v: Record<Speaker, boolean> = { zundamon: false, metan: false };
+    // その場面で誰が「何行目から何行目まで」喋るか。立ち絵はそのあいだ出す。
+    let fz = -1;
+    let lz = -1;
+    let fm = -1;
+    let lm = -1;
+    let fp = -1;
+    let lp = -1;
     let mob: string | null = null;
     for (let k = s; k <= e; k++) {
-      if (lines[k].speaker === "zundamon") v.zundamon = true;
-      else if (lines[k].speaker === "metan") v.metan = true;
-      else if (lines[k].speaker === "mob" && MOB_PORTRAITS[lines[k].name] && !mob) {
-        mob = lines[k].name;
+      const sp = lines[k].speaker;
+      if (sp === "zundamon") {
+        if (fz < 0) fz = k;
+        lz = k;
+      } else if (sp === "metan") {
+        if (fm < 0) fm = k;
+        lm = k;
+      } else if (sp === "mob" && MOB_PORTRAITS[lines[k].name]) {
+        if (fp < 0) {
+          fp = k;
+          mob = lines[k].name;
+        }
+        if (lines[k].name === mob) lp = k;
       }
     }
+
+    // 退場する行は**台本の `@exit` だけ**で決める。
+    //
+    // 以前は「最後に喋った次の行で帰る」と推測していたが、黙ったまま最後まで
+    // その場にいる演出は普通にあるので、推測で消すと勝手に居なくなる
+    // (2026-12-16にユーザー指摘)。**指示が無ければ誰も去らない。**
+    // 登場(スライドイン)は指示不要のままで、最初に喋った行から自動で入る。
+    const exitFor = (role: string, from: number): number => {
+      if (from < 0) return -1;
+      for (let k = from; k <= e; k++) if (lines[k].exit === role) return k;
+      return -1;
+    };
+    const exZ = exitFor("ずんだもん", fz);
+    const exM = exitFor("四国めたん", fm);
+    const exitAt = mob ? exitFor(mob, fp) : -1;
     for (let k = s; k <= e; k++) {
-      sceneVisible[k] = v;
-      scenePortraitName[k] = mob;
+      sceneRange[k] = [s, e];
+      sceneVisible[k] = {
+        zundamon: fz >= 0 && k >= fz && (exZ < 0 || k <= exZ),
+        metan: fm >= 0 && k >= fm && (exM < 0 || k <= exM),
+      };
+      // 退場する行までは出したまま(その行でスライドアウトする)。
+      const portraitOn = fp >= 0 && k >= fp && (exitAt < 0 || k <= exitAt);
+      scenePortraitName[k] = portraitOn ? mob : null;
+
+      // 場面の頭から喋っているキャラは「最初からいた」のでスライドさせない。
+      sceneEntering[k] = {
+        zundamon: k === fz && fz !== s,
+        metan: k === fm && fm !== s,
+        portrait: k === fp && fp !== s,
+      };
+      sceneExiting[k] = { zundamon: k === exZ, metan: k === exM, portrait: k === exitAt };
     }
     s = e + 1;
   }
@@ -260,9 +352,10 @@ export const Skit: React.FC<SkitProps> = ({
     const visible = sceneVisible[i];
     const portraitName = scenePortraitName[i];
     const portraitSrc = portraitName ? MOB_PORTRAITS[portraitName] : undefined;
-    // 顔付きモブも「画面にいる人」として数える(2人いれば duo 構図になる)。
-    const soloScene =
-      Number(visible.zundamon) + Number(visible.metan) + (portraitSrc ? 1 : 0) === 1;
+    // 顔付きモブも「画面にいる人」として数える。
+    const figures =
+      Number(visible.zundamon) + Number(visible.metan) + (portraitSrc ? 1 : 0);
+    const soloScene = figures === 1;
     // 画面中央が「長く」埋まる行だけ、立ち絵を中央から退かす。
     //   - パネル(@image/@bullet/@money/@graph): 説明図は数秒出たままになる
     //   - 顔を持たないモブ(天の声)のキャプション: 画面中央に出る
@@ -271,7 +364,7 @@ export const Skit: React.FC<SkitProps> = ({
     // 代わりに吹き出しをテロップより下へ逃がす(bubbleTop)。
     const hasPanel =
       !!line.overlay || (line.speaker === "mob" && !MOB_PORTRAITS[line.name]);
-    const charLayout = layoutFor(hasPanel, soloScene);
+    const charLayout = layoutFor(hasPanel, figures);
     const layout: Record<Speaker, CharLayout> = { zundamon: charLayout, metan: charLayout };
     // 一人語り + パネルのときだけ、中央のパネルを避けて右に寄せる。
     const charSide: Record<Speaker, "left" | "right"> = soloScene && hasPanel
@@ -300,11 +393,27 @@ export const Skit: React.FC<SkitProps> = ({
       },
       visible,
       charSide,
+      drift: (() => {
+        const [ss, se] = sceneRange[i];
+        const first = lines[ss];
+        return {
+          offset: boundaries[i] - boundaries[ss],
+          total: boundaries[se + 1] - boundaries[ss],
+          side:
+            first.speaker === "zundamon" || first.speaker === "metan"
+              ? SIDE_OF[first.speaker]
+              : "right",
+        } as DriftScope;
+      })(),
+      entering: sceneEntering[i],
+      exiting: sceneExiting[i],
       portrait: portraitSrc
         ? {
             src: portraitSrc,
             // 立ち絵が立っていない方の側に置く(ずんだもんは右なので、ふつう左)。
+            // 3人のときは真ん中。2人なら立ち絵が立っていない側。
             side: visible.zundamon ? "left" : "right",
+            center: figures >= 3,
             speaking: line.speaker === "mob" && line.name === portraitName,
           }
         : null,
@@ -343,7 +452,14 @@ export const Skit: React.FC<SkitProps> = ({
 
       {segs.map((seg, i) => (
         <Sequence key={i} from={seg.start} durationInFrames={seg.dur} premountFor={15}>
-          <SkitScene seg={seg} index={i} bgVolume={bgVolume} fallbackBg={bg} />
+          <SkitScene
+            seg={seg}
+            index={i}
+            bgVolume={bgVolume}
+            fallbackBg={bg}
+            entranceSe={entranceSe}
+            exitSe={exitSe}
+          />
         </Sequence>
       ))}
     </AbsoluteFill>
@@ -376,11 +492,20 @@ const BgmTrack: React.FC<{ src: string; volume: number; durationFrames: number }
 
 // セリフ1本ぶんの絵。カメラワークは背景と立ち絵にだけ掛け、吹き出し・パネル・
 // テロップには掛けない(文字が一緒に揺れると読みづらくなるため)。
-const SkitScene: React.FC<{ seg: Seg; index: number; bgVolume: number; fallbackBg: string }> = ({
+const SkitScene: React.FC<{
+  seg: Seg;
+  index: number;
+  bgVolume: number;
+  fallbackBg: string;
+  entranceSe?: string;
+  exitSe?: string;
+}> = ({
   seg,
   index,
   bgVolume,
   fallbackBg,
+  entranceSe,
+  exitSe,
 }) => {
   const { line } = seg;
   // "mob"(立ち絵なし)は画面上の体を持たないので、カメラの寄り方向だけ既定値にする。
@@ -388,7 +513,18 @@ const SkitScene: React.FC<{ seg: Seg; index: number; bgVolume: number; fallbackB
     line.speaker === "zundamon" || line.speaker === "metan" ? SIDE_OF[line.speaker] : "right";
   // zoomSolo の寄り先は seg.cameraAnchorSide (独白を始めた方に固定) を使う。
   // 吹き出しの左右(speakerSide)はこのセリフの話者のまま変えない。
-  const camera = useCamera(line.camera as CameraMove, seg.cameraAnchorSide ?? speakerSide, seg.dur);
+  // **テロップが出ている行では寄らない。** デカ文字が拡大と一緒に動くと読みづらい
+  // (2026-12-16にユーザー指摘)。台本に `@camera: zoom` と書かれていても drift に
+  // 落とす。`shake` は残す — 大きめの衝撃を受けたときの表現として効くため。
+  const rawMove = line.camera as CameraMove;
+  const cameraMove: CameraMove =
+    line.telop && (rawMove === "zoom" || rawMove === "zoomSolo") ? "drift" : rawMove;
+  const camera = useCamera(
+    cameraMove,
+    seg.cameraAnchorSide ?? speakerSide,
+    seg.dur,
+    seg.drift
+  );
   // 吹き出しの位置は立ち絵の構図に合わせる。
   //  - 高さ: 一人語り(中央に特大)は 540(あごより下・胸の横)。固定値 620 のままだと
   //    吹き出しが腰の横に取り残されて、誰が喋っているのか結びつかない。
@@ -420,13 +556,15 @@ const SkitScene: React.FC<{ seg: Seg; index: number; bgVolume: number; fallbackB
     bubbleInset = 80;
     bubbleCenterX = true;
   } else if (line.speaker === "mob" && seg.portrait) {
-    // 顔画像のモブ。顔はずんだもんの高さまで上げてあるので、その真下に出す。
-    bubbleBottom = 70;
-    bubbleInset = 200;
+    // 顔画像のモブ。**高さも横位置も立ち絵と同じ決め方にそろえる**
+    // (2026-12-16にユーザー指摘。ずんだもんの吹き出しだけ高くて不揃いだった)。
+    // 顔はずんだもんの顔の高さまで上げてあるので、同じ bottom でも顔は隠れない。
+    bubbleBottom = 250;
+    bubbleInset = Math.round(PORTRAIT_SIDE + PORTRAIT_H * 0.42);
   } else if (centerSolo) {
     // 中央に特大で立っているとき。口の斜め下(本人の内側)に、少し重ねて出す。
     // ずんだもん(右のキャラ)なら左下、めたん(左のキャラ)なら右下になる。
-    bubbleBottom = 330;
+    bubbleBottom = 210;
     bubbleInset = 850;
     bubbleMaxWidth = 860;
   } else {
@@ -441,6 +579,15 @@ const SkitScene: React.FC<{ seg: Seg; index: number; bgVolume: number; fallbackB
     <>
       <Audio src={staticFile(line.audio)} />
       {line.se ? <Audio src={staticFile(line.se)} volume={0.35} /> : null}
+      {/* 場面の途中からキャラが入ってくる行では、登場の効果音を自動で鳴らす。
+          台本の @se とは別枠なので、作者が書かなくてよい。 */}
+      {entranceSe &&
+      (seg.entering.zundamon || seg.entering.metan || seg.entering.portrait) ? (
+        <Audio src={staticFile(entranceSe)} volume={0.4} />
+      ) : null}
+      {exitSe && (seg.exiting.zundamon || seg.exiting.metan || seg.exiting.portrait) ? (
+        <Audio src={staticFile(exitSe)} volume={0.4} />
+      ) : null}
 
       <AbsoluteFill style={camera}>
         <Background bg={line.bg || fallbackBg} volume={bgVolume} />
@@ -457,6 +604,8 @@ const SkitScene: React.FC<{ seg: Seg; index: number; bgVolume: number; fallbackB
             startle={seg.startle.metan}
             zIndex={line.speaker === "metan" ? 5 : 4}
             timeOffset={seg.start}
+            entering={seg.entering.metan}
+            exiting={seg.exiting.metan}
           />
         ) : null}
         {seg.portrait ? (
@@ -464,10 +613,13 @@ const SkitScene: React.FC<{ seg: Seg; index: number; bgVolume: number; fallbackB
             src={seg.portrait.src}
             side={seg.portrait.side}
             height={PORTRAIT_H}
-            sideOffset={60}
+            sideOffset={PORTRAIT_SIDE}
             bottomOffset={portraitBottom(seg.layout.zundamon)}
             speaking={seg.portrait.speaking}
             timeOffset={seg.start}
+            entering={seg.entering.portrait}
+            exiting={seg.exiting.portrait}
+            center={seg.portrait.center}
           />
         ) : null}
         {seg.visible.zundamon ? (
@@ -483,6 +635,8 @@ const SkitScene: React.FC<{ seg: Seg; index: number; bgVolume: number; fallbackB
             startle={seg.startle.zundamon}
             zIndex={line.speaker === "zundamon" ? 5 : 4}
             timeOffset={seg.start}
+            entering={seg.entering.zundamon}
+            exiting={seg.exiting.zundamon}
           />
         ) : null}
       </AbsoluteFill>

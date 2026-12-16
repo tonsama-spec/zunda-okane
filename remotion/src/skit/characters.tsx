@@ -141,6 +141,51 @@ const useSettle = (from: number, to: number, settleFrames: number): number => {
  * 速さと振れ幅は喋っていても変えない。変えるとその瞬間に位置が飛ぶため。
  * 「今喋っているのは誰か」は口パクと吹き出しで分かる。
  */
+/**
+ * 場面の途中から入ってくるときの、画面外からのスライドイン。
+ * 立ち位置の外側(右のキャラは画面右外、左のキャラは左外)から 0.3 秒で定位置に入る。
+ * 戻り値はそのセリフ時点の横ずれ(px)。`entering` でないときは 0。
+ */
+const useSlideIn = (
+  entering: boolean,
+  side: "left" | "right",
+  width: number,
+  sideOffset: number
+): number => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  if (!entering) return 0;
+  const away = width + Math.abs(sideOffset) + 80; // 完全に画面の外へ出る距離
+  const t = interpolate(frame, [0, Math.round(0.3 * fps)], [1, 0], {
+    easing: Easing.out(Easing.cubic),
+    extrapolateLeft: "clamp",
+    extrapolateRight: "clamp",
+  });
+  return (side === "right" ? away : -away) * t;
+};
+
+/**
+ * 画面外へ出ていくときのスライドアウト。入ってきた向きへ 0.3 秒で戻る。
+ * 入りは減速(out)、出は加速(in)にして「シャッと来て、ピューンと去る」感じを出す。
+ */
+const useSlideOut = (
+  exiting: boolean,
+  side: "left" | "right",
+  width: number,
+  sideOffset: number
+): number => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  if (!exiting) return 0;
+  const away = width + Math.abs(sideOffset) + 80;
+  const t = interpolate(frame, [0, Math.round(0.3 * fps)], [0, 1], {
+    easing: Easing.in(Easing.cubic),
+    extrapolateLeft: "clamp",
+    extrapolateRight: "clamp",
+  });
+  return (side === "right" ? away : -away) * t;
+};
+
 const useIdleBob = (timeOffset: number, phase: number): number => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
@@ -156,17 +201,40 @@ export const MobPortrait: React.FC<{
   speaking: boolean;
   /** そのセリフが動画全体の何フレーム目から始まるか(揺れを行またぎで連続させる) */
   timeOffset: number;
-}> = ({ src, side, height, sideOffset, bottomOffset, speaking, timeOffset }) => {
+  /** この行で画面外から入ってくる(場面の途中から加わったとき) */
+  entering?: boolean;
+  /** この行で画面外へ出ていく */
+  exiting?: boolean;
+  /** 画面中央に置く(3人並ぶときの真ん中) */
+  center?: boolean;
+}> = ({
+  src,
+  side,
+  height,
+  sideOffset,
+  bottomOffset,
+  speaking,
+  timeOffset,
+  entering = false,
+  exiting = false,
+  center = false,
+}) => {
   const bob = useIdleBob(timeOffset, 2.2);
+  // 顔画像は正方形なので、幅は高さと同じとみなす。
+  const slideX =
+    useSlideIn(entering, side, height, sideOffset) +
+    useSlideOut(exiting, side, height, sideOffset);
 
   return (
     <div
       style={{
         position: "absolute",
         bottom: bottomOffset,
-        [side]: sideOffset,
+        ...(center
+          ? { left: "50%", marginLeft: -Math.round(height / 2) }
+          : { [side]: sideOffset }),
         height,
-        transform: `translateY(${bob}px)`,
+        transform: `translate(${slideX}px, ${bob}px)`,
         transformOrigin: "bottom center",
         zIndex: speaking ? 5 : 4,
       }}
@@ -191,6 +259,10 @@ export const SkitCharacter: React.FC<{
   zIndex?: number;
   /** そのセリフが動画全体の何フレーム目から始まるか(揺れを行またぎで連続させる) */
   timeOffset: number;
+  /** この行で画面外から入ってくる(場面の途中から加わったとき) */
+  entering?: boolean;
+  /** この行で画面外へ出ていく */
+  exiting?: boolean;
 }> = ({
   speaker,
   emotion,
@@ -204,6 +276,8 @@ export const SkitCharacter: React.FC<{
   startle = false,
   zIndex = 4,
   timeOffset,
+  entering = false,
+  exiting = false,
 }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
@@ -217,6 +291,9 @@ export const SkitCharacter: React.FC<{
   // 喋っている側だけ、ゆっくり上下に揺れる(立ち絵が完全に静止していると人形に見える)。
   // 待機の揺れ。左右で位相をずらして、2人が同じ動きで揃わないようにする。
   const bob = useIdleBob(timeOffset, speaker === "metan" ? 1.1 : 0);
+  const slideX =
+    useSlideIn(entering, side, width, sideOffset) +
+    useSlideOut(exiting, side, width, sideOffset);
 
   // 驚いた瞬間のひと跳ね。最初の0.5秒で跳ねて着地する。
   const hop = startle
@@ -254,7 +331,7 @@ export const SkitCharacter: React.FC<{
         ...posStyle,
         width,
         height,
-        transform: `translateY(${bob + hop}px)`,
+        transform: `translate(${slideX}px, ${bob + hop}px)`,
         transformOrigin: "bottom center",
         zIndex,
       }}

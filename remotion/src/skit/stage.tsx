@@ -22,10 +22,19 @@ export type CameraMove = "drift" | "zoom" | "wide" | "shake" | "zoomSolo";
  * 原点を中央にすると寄るたびに足元が浮いて見える。寄り(zoom)のときだけ、喋っている側に
  * 原点を寄せて「その人に詰め寄る」ように見せる。
  */
+/**
+ * `drift` を場面(`@scene`)単位で連続させるための情報。
+ * offset … その場面が始まってから、このセリフが始まるまでのフレーム数
+ * total  … その場面の長さ(フレーム)
+ * side   … 流れる向き。**場面のあいだ固定**(話者ごとに変えると左右に飛ぶ)
+ */
+export type DriftScope = { offset: number; total: number; side: "left" | "right" };
+
 export const useCamera = (
   move: CameraMove,
   speakerSide: "left" | "right",
-  durationFrames: number
+  durationFrames: number,
+  drift?: DriftScope
 ): React.CSSProperties => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
@@ -85,11 +94,25 @@ export const useCamera = (
     };
   }
 
-  // drift(既定): ゆっくり寄りながら、喋っている側へわずかに流れる。
-  const scale = interpolate(p, [0, 1], [1.05, 1.11]);
-  const x = interpolate(p, [0, 1], [0, -16 * dir]);
+  // drift(既定): **寄らずに、横へゆっくり流す。**
+  //
+  //  - ズームで動かすのはやめた。寄り続ける絵は落ち着かないうえ、倍率が戻る
+  //    タイミングが目につきやすい(2026-12-16にユーザー指摘)。倍率は固定にして、
+  //    横移動だけで「止まっていない」感じを出す。
+  //  - **進み具合はセリフ単位ではなく場面(`@scene`)単位で測る。** セリフごとに
+  //    0 から測り直すと、誰かが喋るたびに位置が戻ってチカチカする。
+  //    場面が変わるまで戻さない。
+  //  - 流れる向きも場面のあいだ固定する(話者ごとに変えると左右に飛ぶ)。
+  const dp = drift
+    ? drift.total > 0
+      ? Math.min(1, (frame + drift.offset) / drift.total)
+      : 0
+    : p;
+  const ddir = drift ? (drift.side === "right" ? 1 : -1) : dir;
+  const span = 26; // 場面の最初から最後までに流れる片道の距離(px)
+  const x = interpolate(dp, [0, 1], [span * ddir, -span * ddir]);
   return {
-    transform: `scale(${scale}) translateX(${x}px)`,
+    transform: `scale(1.06) translateX(${x}px)`,
     transformOrigin: "center bottom",
   };
 };
@@ -117,9 +140,11 @@ export const Background: React.FC<{ bg: string; volume: number }> = ({ bg, volum
     );
   }
 
-  const p = durationInFrames > 0 ? frame / durationInFrames : 0;
-  const scale = interpolate(p, [0, 1], [1.02, 1.06]);
-
+  // **背景じたいは動かさない。** 以前はここで `frame / durationInFrames` を使って
+  // ゆっくり寄っていたが、`frame` はセリフごとの Sequence の中では0に戻るので、
+  // 誰かが喋るたびに倍率が初期値へ戻ってチカチカしていた(2026-12-16にユーザー指摘)。
+  // 動きは useCamera 側に一本化し、こちらは「カメラが少し動いても端が見えない」
+  // ぶんだけ拡大した静止画として置く。
   return (
     <AbsoluteFill style={{ background: "black", overflow: "hidden" }}>
       <Img
@@ -128,7 +153,7 @@ export const Background: React.FC<{ bg: string; volume: number }> = ({ bg, volum
           width: "100%",
           height: "100%",
           objectFit: "cover",
-          transform: `scale(${scale})`,
+          transform: "scale(1.12)",
         }}
       />
     </AbsoluteFill>
