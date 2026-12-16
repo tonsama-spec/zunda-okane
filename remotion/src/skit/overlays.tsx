@@ -1,22 +1,51 @@
 import React from "react";
 import { Img, staticFile, useCurrentFrame, useVideoConfig, interpolate, Easing } from "remotion";
-import { COLORS, FONT, strokeTextStyle, toFullWidthDigits } from "./theme";
-
+import { COLORS, FONT, strokeTextStyle, toFullWidthDigits, SENTENCE_RE, toPhrases } from "./theme";
+import { GraphBody, type GraphItem, type GraphKind } from "./graphs";
 // ---------------------------------------------------------------- 吹き出し
 
 // 吹き出し(幅820・フォント48)に収まる目安の文字数。これを超えるセリフは句点/読点で
 // 区切って複数枚に分け、セリフの再生中に時間で切り替える(音声は1本のままなので尺はズレない)。
-const MAX_BUBBLE_CHARS = 44;
+// 吹き出し1枚に入れる行数の上限。これを超えるセリフは複数枚に分けて、
+// セリフの再生中に切り替える(音声は1本のままなので尺はズレない)。
+// 3行以上を1枚に詰めると、読み終わる前に次のセリフが来て目が追いつかない。
+const MAX_BUBBLE_LINES = 2;
+const BUBBLE_FONT = 48;
+const BUBBLE_PADDING_X = 32;
 
-const splitText = (text: string, maxChars: number): string[] => {
-  const packBy = (units: string[]): string[] => {
+/** その幅の吹き出しで、1行に入る文字数。 */
+const perLineFor = (maxWidth: number): number =>
+  Math.max(6, Math.floor((maxWidth - BUBBLE_PADDING_X * 2) / BUBBLE_FONT));
+
+/**
+ * セリフを「吹き出し1枚ぶん」ずつに割る。
+ *
+ * **文字数ではなく行数で数える。** 文ごとに強制改行しているので、
+ * 「短い文＋長い文」を1枚に詰めると、文字数が収まっていても3行になってしまう
+ * (2026-12-16にユーザー指摘)。
+ *
+ * 1文だけで上限行数を超えるときは、読点 -> 文節の順に細かくして分ける。
+ */
+const splitText = (
+  text: string,
+  perLine: number,
+  maxLines: number = MAX_BUBBLE_LINES
+): string[] => {
+  const linesOf = (s: string) => Math.max(1, Math.ceil(s.length / perLine));
+
+  // 1文が上限行数に収まらない場合だけ、読点・文節まで砕いて詰め直す。
+  const breakDown = (s: string): string[] => {
+    if (linesOf(s) <= maxLines) return [s];
+    const clauses = s.match(/[^、]*、|[^、]+$/g) || [s];
     const out: string[] = [];
     let cur = "";
-    for (const u of units) {
-      if ((cur + u).length > maxChars) {
-        if (cur) out.push(cur);
-        cur = u;
-      } else {
+    for (const c of clauses) {
+      const units = linesOf(c) <= maxLines ? [c] : toPhrases(c);
+      for (const u of units) {
+        if (cur && linesOf(cur + u) > maxLines) {
+          out.push(cur);
+          cur = "";
+        }
         cur += u;
       }
     }
@@ -24,39 +53,100 @@ const splitText = (text: string, maxChars: number): string[] => {
     return out;
   };
 
-  const sentences = text.match(/[^。！？]*[。！？]|[^。！？]+$/g) || [text];
+  const pieces = (text.match(SENTENCE_RE) || [text]).flatMap(breakDown);
+
   const chunks: string[] = [];
-  for (const s of sentences) {
-    if (s.length <= maxChars) {
-      chunks.push(s);
-      continue;
+  let cur = "";
+  let curLines = 0;
+  for (const piece of pieces) {
+    const l = linesOf(piece);
+    if (cur && curLines + l > maxLines) {
+      chunks.push(cur);
+      cur = "";
+      curLines = 0;
     }
-    const clauses = s.match(/[^、]*、|[^、]+$/g) || [s];
-    chunks.push(...packBy(clauses));
+    cur += piece;
+    curLines += l;
   }
-  return packBy(chunks).filter(Boolean);
+  if (cur) chunks.push(cur);
+  return chunks.filter(Boolean);
 };
 
+/** しっぽ(フチの三角 + 白の三角を重ねて、フチだけ残す)。 */
+const BubbleTail: React.FC<{ color: string; side: "left" | "right" }> = ({ color, side }) => (
+  <>
+    <div
+      style={{
+        position: "absolute",
+        bottom: -26,
+        [side]: 64,
+        width: 0,
+        height: 0,
+        borderLeft: "18px solid transparent",
+        borderRight: "18px solid transparent",
+        borderTop: `26px solid ${color}`,
+      }}
+    />
+    <div
+      style={{
+        position: "absolute",
+        bottom: -15,
+        [side]: 71,
+        width: 0,
+        height: 0,
+        borderLeft: "11px solid transparent",
+        borderRight: "11px solid transparent",
+        borderTop: "17px solid #ffffff",
+      }}
+    />
+  </>
+);
+
 /**
- * 喋っているキャラのそば(胸のあたり)に出す吹き出し。
- * 画面下固定の字幕帯にしない理由: 寸劇はカメラが動いて立ち絵も大きさが変わるので、
- * 帯だと「誰が喋っているか」が絵と切り離れてしまう。白背景・フチは話者のテーマカラー。
+ * セリフの吹き出し。
+ *
+ * 長いセリフは「1枚2行まで」で複数枚に分かれる(splitText)。分かれた枚数は
+ * **1枚ずつ差し替えて**出す(画面に積み重ねない)。切り替わる時間はセリフの
+ * 長さで按分するので、音声は1本のままで尺もずれない。
+ *
+ * 位置は下端ぞろえ。1行のときと2行のときで、しっぽの高さが変わらない。
  */
 export const SpeechBubble: React.FC<{
   text: string;
   color: string;
   side: "left" | "right";
-  top: number;
+  /** 吹き出しの束の下端。画面下からの距離。上へ向かって積み上がる。 */
+  bottom: number;
+  /** 画面端からの距離。小さいほど端寄り、大きいほど中央寄り。 */
+  inset?: number;
+  /** 吹き出しの最大幅。中央に寄せるほど反対側の余白が狭くなるので絞る。 */
+  maxWidth?: number;
+  /**
+   * 画面の横中央にそろえる。`inset` は端からの距離なので、セリフが短いと
+   * その端へ寄ってしまう。中央に置きたい場面(テロップの下など)はこちらを使う。
+   */
+  centerX?: boolean;
   delayFrames?: number;
   durationFrames: number;
-}> = ({ text, color, side, top, delayFrames = 0, durationFrames }) => {
+}> = ({
+  text,
+  color,
+  side,
+  bottom,
+  inset = 80,
+  maxWidth = 1180,
+  centerX = false,
+  delayFrames = 0,
+  durationFrames,
+}) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
-  const chunks = React.useMemo(() => splitText(text, MAX_BUBBLE_CHARS), [text]);
+  const chunks = React.useMemo(() => splitText(text, perLineFor(maxWidth)), [text, maxWidth]);
 
   if (frame < delayFrames) return null;
 
-  let shown = chunks[0] ?? text;
+  // 何枚目まで出ているか。セリフの長さで時間を按分し、出たものはそのまま残す。
+  let shownCount = chunks.length;
   if (chunks.length > 1) {
     const avail = Math.max(1, durationFrames - delayFrames);
     const totalChars = chunks.reduce((sum, c) => sum + c.length, 0);
@@ -64,74 +154,81 @@ export const SpeechBubble: React.FC<{
     let acc = 0;
     for (let i = 0; i < chunks.length; i++) {
       acc += Math.round((avail * chunks[i].length) / totalChars);
-      if (rel < acc || i === chunks.length - 1) {
-        shown = chunks[i];
+      if (rel < acc) {
+        shownCount = i + 1;
         break;
       }
     }
   }
-
-  // 出るときだけ小さく弾ませる(喋り始めと絵のタイミングを合わせる)。
-  const pop = interpolate(frame - delayFrames, [0, Math.round(0.16 * fps)], [0.88, 1], {
-    easing: Easing.bezier(0.16, 1, 0.3, 1),
-    extrapolateLeft: "clamp",
-    extrapolateRight: "clamp",
-  });
+  const index = Math.max(0, shownCount - 1);
+  const shown = chunks[index] ?? text;
+  const appearFrom = (i: number): number => {
+    if (chunks.length <= 1) return delayFrames;
+    const avail = Math.max(1, durationFrames - delayFrames);
+    const totalChars = chunks.reduce((sum, c) => sum + c.length, 0);
+    let acc = 0;
+    for (let k = 0; k < i; k++) acc += Math.round((avail * chunks[k].length) / totalChars);
+    return delayFrames + acc;
+  };
 
   return (
     <div
       style={{
         position: "absolute",
-        top,
-        [side]: 80,
-        maxWidth: 820,
+        bottom,
+        ...(centerX ? { left: "50%", transform: "translateX(-50%)" } : { [side]: inset }),
+        maxWidth,
         zIndex: 12,
-        transform: `scale(${pop})`,
-        transformOrigin: `${side} bottom`,
+        display: "flex",
+        flexDirection: "column",
+        alignItems: side === "right" && !centerX ? "flex-end" : centerX ? "center" : "flex-start",
+        gap: 14,
       }}
     >
-      <div
-        style={{
-          position: "relative",
-          background: "#ffffff",
-          border: `7px solid ${color}`,
-          borderRadius: 30,
-          padding: "20px 32px",
-          fontFamily: FONT,
-          fontWeight: 800,
-          fontSize: 48,
-          lineHeight: 1.35,
-          color: COLORS.ink,
-          boxShadow: "0 12px 28px rgba(0,0,0,.4)",
-        }}
-      >
-        {shown}
-        {/* しっぽ(フチの三角 + 白の三角を重ねて、フチだけ残す) */}
-        <div
-          style={{
-            position: "absolute",
-            bottom: -24,
-            [side]: 64,
-            width: 0,
-            height: 0,
-            borderLeft: "18px solid transparent",
-            borderRight: "18px solid transparent",
-            borderTop: `26px solid ${color}`,
-          }}
-        />
-        <div
-          style={{
-            position: "absolute",
-            bottom: -15,
-            [side]: 71,
-            width: 0,
-            height: 0,
-            borderLeft: "11px solid transparent",
-            borderRight: "11px solid transparent",
-            borderTop: "17px solid #ffffff",
-          }}
-        />
-      </div>
+      {(() => {
+        // 出るときだけ小さく弾ませる(切り替わりの瞬間と絵のタイミングを合わせる)。
+        const pop = interpolate(
+          frame - appearFrom(index),
+          [0, Math.round(0.16 * fps)],
+          [0.88, 1],
+          {
+            easing: Easing.bezier(0.16, 1, 0.3, 1),
+            extrapolateLeft: "clamp",
+            extrapolateRight: "clamp",
+          }
+        );
+        return (
+          <div
+            style={{
+              position: "relative",
+              background: "#ffffff",
+              border: `7px solid ${color}`,
+              borderRadius: 30,
+              padding: "20px 32px",
+              fontFamily: FONT,
+              fontWeight: 800,
+              fontSize: BUBBLE_FONT,
+              lineHeight: 1.35,
+              color: COLORS.ink,
+              boxShadow: "0 12px 28px rgba(0,0,0,.4)",
+              transform: `scale(${pop})`,
+              transformOrigin: centerX ? "center bottom" : `${side} bottom`,
+            }}
+          >
+            {/* 文ごとに行を分け、文中は文節単位でしか折り返さないようにする */}
+            {(shown.match(SENTENCE_RE) || [shown]).map((sent, si) => (
+              <div key={si}>
+                {toPhrases(sent).map((ph, pi) => (
+                  <span key={pi} style={{ display: "inline-block" }}>
+                    {ph}
+                  </span>
+                ))}
+              </div>
+            ))}
+            <BubbleTail color={color} side={side} />
+          </div>
+        );
+      })()}
     </div>
   );
 };
@@ -146,13 +243,14 @@ export const SpeechBubble: React.FC<{
 export const VoiceCaption: React.FC<{
   text: string;
   name: string;
+  /** 受け取るが位置には使わない(下端基準で置くため)。呼び出し側の体裁をそろえるだけ。 */
   top: number;
   durationFrames: number;
   portrait?: string;
 }> = ({ text, name, top, durationFrames, portrait }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
-  const chunks = React.useMemo(() => splitText(text, MAX_BUBBLE_CHARS), [text]);
+  const chunks = React.useMemo(() => splitText(text, perLineFor(1180)), [text]);
 
   let shown = chunks[0] ?? text;
   if (chunks.length > 1) {
@@ -177,9 +275,12 @@ export const VoiceCaption: React.FC<{
     <div
       style={{
         position: "absolute",
-        top,
+        // モブのキャプションは顔アイコンが本文の上に乗るぶん縦に長い。
+        // top 固定だと行数が増えたときに画面下からはみ出して文字が切れるので、
+        // 下端からの距離で置く(2026-12-16に実物で確認)。`top` は上限としてだけ使う。
+        bottom: 56,
         left: "50%",
-        maxWidth: 820,
+        maxWidth: 1180,
         zIndex: 12,
         transform: `translateX(-50%) scale(${pop})`,
         transformOrigin: "center bottom",
@@ -232,7 +333,16 @@ export const VoiceCaption: React.FC<{
           boxShadow: "0 12px 28px rgba(0,0,0,.4)",
         }}
       >
-        {shown}
+        {/* 吹き出しと同じく、文で行を分け、文中は文節単位でしか折り返さない */}
+        {(shown.match(SENTENCE_RE) || [shown]).map((sent, si) => (
+          <div key={si}>
+            {toPhrases(sent).map((ph, pi) => (
+              <span key={pi} style={{ display: "inline-block" }}>
+                {ph}
+              </span>
+            ))}
+          </div>
+        ))}
       </div>
     </div>
   );
@@ -393,6 +503,9 @@ const ImagePanel: React.FC<{ src: string; isNew: boolean }> = ({ src, isNew }) =
 
 type BulletItem = { text: string; icon?: string | null };
 
+// 「① 〜」のように項目側で番号を振っているときは、行頭の点を出さない(二重になるため)。
+const STARTS_WITH_NUMBER = /^[\s]*[①-⑳❶-❿0-9０-９]/;
+
 const BulletsPanel: React.FC<{ items: BulletItem[]; isNew: boolean; newIndex: number }> = ({
   items,
   isNew,
@@ -407,7 +520,9 @@ const BulletsPanel: React.FC<{ items: BulletItem[]; isNew: boolean; newIndex: nu
           key={i}
           style={{
             display: "flex",
-            alignItems: "center",
+            // 折り返した項目でも点(アイコン)が1行目の高さに来るようにする。
+            // center にすると2行の項目で点が真ん中に浮いて、箇条書きに見えなくなる。
+            alignItems: "flex-start",
             gap: 18,
             fontSize: 46,
             fontWeight: 700,
@@ -421,10 +536,16 @@ const BulletsPanel: React.FC<{ items: BulletItem[]; isNew: boolean; newIndex: nu
               src={staticFile(b.icon)}
               style={{ width: 64, height: 64, objectFit: "contain", flexShrink: 0 }}
             />
-          ) : (
+          ) : STARTS_WITH_NUMBER.test(b.text) ? null : (
             <span style={{ color: COLORS.bad }}>・</span>
           )}
-          <span>{b.text}</span>
+          <span>
+            {toPhrases(b.text).map((ph, pi) => (
+              <span key={pi} style={{ display: "inline-block" }}>
+                {ph}
+              </span>
+            ))}
+          </span>
         </div>
       ))}
     </div>
@@ -465,7 +586,9 @@ const MoneyPanel: React.FC<{ items: MoneyItem[]; isNew: boolean; newIndex: numbe
             opacity: i === newIndex && !isNew ? row : 1,
           }}
         >
-          <span style={{ fontSize: 40, fontWeight: 700 }}>{m.label}</span>
+          {/* ラベルは折り返さない(「買い物に使っ / た合計」になるのを防ぐ)。
+              入りきらないほど長いラベルは台本側で短くする。 */}
+          <span style={{ fontSize: 38, fontWeight: 700, whiteSpace: "nowrap" }}>{m.label}</span>
           <span
             style={{
               fontSize: 72,
@@ -482,10 +605,30 @@ const MoneyPanel: React.FC<{ items: MoneyItem[]; isNew: boolean; newIndex: numbe
   );
 };
 
+/**
+ * グラフパネル。中身の描き分けは graphs.tsx 側。
+ * 出るときに0から伸びる(数字が育っていく感じを出すため)。
+ */
+const GraphPanel: React.FC<{
+  kind: GraphKind;
+  title: string;
+  unit: string;
+  items: GraphItem[];
+  isNew: boolean;
+}> = ({ kind, title, unit, items, isNew }) => {
+  const panel = useAppear(isNew);
+  return (
+    <div style={{ ...PANEL_STYLE, opacity: panel, transform: `translateY(${(1 - panel) * 16}px)` }}>
+      <GraphBody kind={kind} title={title} unit={unit} items={items} grow={panel} />
+    </div>
+  );
+};
+
 export type Overlay =
   | { type: "image"; src: string }
   | { type: "bullets"; items: BulletItem[] }
-  | { type: "money"; items: MoneyItem[] };
+  | { type: "money"; items: MoneyItem[] }
+  | { type: "graph"; kind: GraphKind; title: string; unit: string; items: GraphItem[] };
 
 export const CenterOverlay: React.FC<{
   overlay?: Overlay;
@@ -496,5 +639,15 @@ export const CenterOverlay: React.FC<{
   if (overlay.type === "image") return <ImagePanel src={overlay.src} isNew={isNew} />;
   if (overlay.type === "bullets")
     return <BulletsPanel items={overlay.items} isNew={isNew} newIndex={newIndex} />;
+  if (overlay.type === "graph")
+    return (
+      <GraphPanel
+        kind={overlay.kind}
+        title={overlay.title}
+        unit={overlay.unit}
+        items={overlay.items}
+        isNew={isNew}
+      />
+    );
   return <MoneyPanel items={overlay.items} isNew={isNew} newIndex={newIndex} />;
 };

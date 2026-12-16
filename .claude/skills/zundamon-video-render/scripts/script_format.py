@@ -103,6 +103,17 @@ VOICEVOXが固有名詞や難読語を読み間違えるのを、字幕をひら
         3つめに `bad` を付けると赤、`good` を付けると緑で出る。
         痛い数字を赤くするために使う(省略時は黒)。
 
+    @graph: bar | 4年5ヵ月の収支 | 使った額=1690000:bad | 払った額=1060000 | 残高=1021038:bad
+        中央にグラフを1つ表示する。種類は4つ:
+          bar   … 横棒。金額を並べて「どれが大きいか」を見せる
+          stack … 積み上げ(合計を100%にした内訳)。「2万円のうち手数料が1.5万」など
+          line  … 折れ線。月ごと・年ごとの推移
+          donut … ドーナツ(割合)。2〜4項目の構成比
+        形式: `種類 | タイトル | ラベル=値 | ラベル=値 ...`
+        値は**数値だけ**書く(カンマは入れてよい)。単位は `unit=ヵ月` のように指定する
+        (省略時は「円」)。値のあとに `:bad` / `:good` を付けると色が変わる。
+        **項目は2つ以上必要**。グラフの数字も台本側で計算済みのものを書く。
+
     @clear
         中央の表示を消す。
 
@@ -159,12 +170,13 @@ DIRECTIVE_RE = re.compile(r"^\s*@(?P<key>[A-Za-z0-9_-]+)\s*(?::\s*(?P<arg>.*?))?
 READING_RE = re.compile(r"\{([^{}|]*)\|([^{}|]*)\}")
 
 # 表示が続くもの / その1セリフだけのもの
-PERSISTENT_DIRECTIVES = ("scene", "bgm", "image", "bullet", "money", "clear")
+PERSISTENT_DIRECTIVES = ("scene", "bgm", "image", "bullet", "money", "graph", "clear")
 ONESHOT_DIRECTIVES = ("telop", "camera", "se")
 KNOWN_DIRECTIVES = PERSISTENT_DIRECTIVES + ONESHOT_DIRECTIVES
 
 CAMERA_MOVES = ("zoom", "wide", "shake", "drift", "zoomSolo")
 MONEY_TONES = ("good", "bad", "plain")
+GRAPH_KINDS = ("bar", "stack", "line", "donut")
 
 
 class ScriptFormatError(Exception):
@@ -240,6 +252,54 @@ def _directive_to_overlay(key: str, arg: str, bullets: list[dict], moneys: list[
             )
         moneys.append({"label": parts[0], "value": parts[1], "tone": tone})
         return {"type": "money", "items": list(moneys)}
+
+    if key == "graph":
+        parts = _split_args(arg)
+        if len(parts) < 3:
+            raise ScriptFormatError(
+                "@graph: は `種類 | タイトル | ラベル=値 | ラベル=値 ...` の形式で書きます"
+                "(種類は " + "/".join(GRAPH_KINDS) + "): " + arg
+            )
+        kind, title = parts[0], parts[1]
+        if kind not in GRAPH_KINDS:
+            raise ScriptFormatError(
+                "@graph: の種類は " + "/".join(GRAPH_KINDS) + " のどれかです: " + kind
+            )
+        unit = "円"
+        items: list[dict] = []
+        for part in parts[2:]:
+            if part.startswith("unit="):
+                unit = part[len("unit="):].strip()
+                continue
+            if "=" not in part:
+                raise ScriptFormatError(
+                    "@graph: の各項目は `ラベル=値` の形式で書きます"
+                    "(値のあとに :good / :bad を付けてもよい): " + part
+                )
+            label, rest = part.split("=", 1)
+            tone = "plain"
+            if ":" in rest:
+                rest, tone = rest.rsplit(":", 1)
+                tone = tone.strip()
+                if tone not in MONEY_TONES:
+                    raise ScriptFormatError(
+                        "@graph: の項目の色は " + "/".join(MONEY_TONES) + " のどれかです: " + tone
+                    )
+            raw = rest.strip().replace(",", "")
+            try:
+                value = float(raw)
+            except ValueError:
+                raise ScriptFormatError(
+                    "@graph: の値は数値で書きます(単位は unit= で指定する): " + part
+                ) from None
+            if not label.strip():
+                raise ScriptFormatError("@graph: のラベルが空です: " + part)
+            items.append({"label": label.strip(), "value": value, "tone": tone})
+        if len(items) < 2:
+            raise ScriptFormatError("@graph: は項目が2つ以上必要です: " + arg)
+        if kind in ("stack", "donut") and any(i["value"] < 0 for i in items):
+            raise ScriptFormatError("@graph: " + kind + " に負の値は使えません: " + arg)
+        return {"type": "graph", "kind": kind, "title": title, "unit": unit, "items": items}
 
     raise ScriptFormatError("不明なディレクティブです: @" + key)
 

@@ -71,6 +71,37 @@ def http_post(path: str, params: dict, body: bytes | None = None) -> bytes:
         return resp.read()
 
 
+def load_yomi(path: Path) -> list[tuple[str, str]]:
+    """その回だけの読み置換(`表記<TAB>よみ`)を読む。
+
+    台本本体にフリガナを書かないためのファイル。毎回出る語は
+    `assets/yomi/dictionary.tsv` + `tools/sync_voicevox_dict.py` で
+    VOICEVOXのユーザー辞書に登録する。こちらは文脈で読みが変わる語
+    (「今日」きょう/こんにち など)や、その回限りの固有名詞に使う。
+
+    長い表記から先に置換するので、部分一致で壊れない。
+    """
+    pairs: list[tuple[str, str]] = []
+    for lineno, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+        s = raw.strip()
+        if not s or s.startswith("#"):
+            continue
+        parts = raw.split("	")
+        if len(parts) < 2 or not parts[0].strip() or not parts[1].strip():
+            raise SystemExit(
+                f"{path.name}:{lineno} `表記<TAB>よみ` の2列で書きます: {raw!r}"
+            )
+        pairs.append((parts[0].strip(), parts[1].strip()))
+    pairs.sort(key=lambda kv: len(kv[0]), reverse=True)
+    return pairs
+
+
+def apply_yomi(text: str, pairs: list[tuple[str, str]]) -> str:
+    for surface, yomi in pairs:
+        text = text.replace(surface, yomi)
+    return text
+
+
 def synth(text: str, style_id: int, params: dict[str, float]) -> bytes:
     query = json.loads(http_post("/audio_query", {"text": text, "speaker": style_id}))
     for k, v in params.items():
@@ -83,6 +114,9 @@ def main() -> int:
     p = argparse.ArgumentParser()
     p.add_argument("script", help="台本テキスト (ずんだもん:/四国めたん: 形式)")
     p.add_argument("--out", default="audio", help="出力フォルダ")
+    p.add_argument("--yomi", default=None,
+                   help="その回だけの読み置換ファイル(既定: 台本と同じフォルダの yomi.tsv)")
+    p.add_argument("--no-yomi", action="store_true", help="読み置換を使わない")
     args = p.parse_args()
 
     script_path = Path(args.script)
@@ -92,6 +126,17 @@ def main() -> int:
 
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
+
+    # その回だけの読み置換。既定では台本と同じフォルダの yomi.tsv を自動で見る。
+    yomi_pairs: list[tuple[str, str]] = []
+    if not args.no_yomi:
+        yomi_path = Path(args.yomi) if args.yomi else script_path.parent / "yomi.tsv"
+        if yomi_path.is_file():
+            yomi_pairs = load_yomi(yomi_path)
+            print(f"読み置換: {yomi_path} ({len(yomi_pairs)}件)")
+        elif args.yomi:
+            print(f"読み置換ファイルが見つかりません: {yomi_path}", file=sys.stderr)
+            return 1
 
     try:
         request.urlopen(f"{ENGINE}/version", timeout=2).read()
@@ -116,8 +161,12 @@ def main() -> int:
             continue
         out = out_dir / f"{i:03d}.wav"
         params = VOICE_PARAMS.get(line.speaker, DEFAULT_PARAMS)
-        print(f"[{i:03d}] {line.speaker} -> {out.name}: {line.speech}")
-        out.write_bytes(synth(line.speech, sid, params))
+        speech = apply_yomi(line.speech, yomi_pairs) if yomi_pairs else line.speech
+        if speech != line.speech:
+            print(f"[{i:03d}] {line.speaker} -> {out.name}: {speech}  (読み置換あり)")
+        else:
+            print(f"[{i:03d}] {line.speaker} -> {out.name}: {speech}")
+        out.write_bytes(synth(speech, sid, params))
 
     print(f"完了: {out_dir}")
     return 0

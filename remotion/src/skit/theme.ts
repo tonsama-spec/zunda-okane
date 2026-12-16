@@ -36,7 +36,50 @@ export const colorOf = (speaker: Speaker): string => COLORS[speaker];
 // キーは台本の話者名(= data の name)。
 export const MOB_PORTRAITS: Record<string, string> = {
   妻: "characters/mob/wife_apron_woman.png",
+  同僚: "characters/mob/colleague_business_man.png",
 };
+
+// --- 日本語の折り返し -------------------------------------------------------
+// 既定だと「文字数で」折り返すので「ずっと欲しかった / やつが」のように語の途中で
+// 切れて目で追いにくい。文を文節っぽい単位に割り、それぞれを inline-block で包んで
+// 「単位の途中では切れない」ようにする。吹き出しとグラフのタイトルで共用する。
+
+/** 文の切れ目。「！？」のように終止記号が続くときはまとめて1つの区切りとして扱う。 */
+export const SENTENCE_RE = /[^。！？]*[。！？]+|[^。！？]+$/g;
+
+const TRAILING_PUNCT = /[、。！？]$/;
+// 1文字助詞。「の」は「〜なのだ」の途中で切れてしまうので入れない。
+const TRAILING_PARTICLE = /[はがをにへでともやかねよわ]$/;
+// 内容語の頭になりやすい文字(漢字・カタカナ・数字・英字・開き括弧)
+const CONTENT_HEAD = /[一-鿿゠-ヿ0-9A-Za-z０-９Ａ-Ｚａ-ｚ「『(（]/;
+// 開き括弧の前では必ず切ってよい(「〜の総額(残高100万円…」が括弧の途中で割れるのを防ぐ)
+const OPEN_BRACKET = /[(（「『]/;
+
+export const toPhrases = (s: string): string[] => {
+  const out: string[] = [];
+  let cur = "";
+  for (let i = 0; i < s.length; i++) {
+    cur += s[i];
+    const next = s[i + 1];
+    if (next === undefined) break;
+    // 「！？」のように終止記号が続くときは、まとめて1つの区切りとして扱う。
+    // ここで切ると「〜のだ！」と「？」が別の行に割れる。
+    if ((TRAILING_PUNCT.test(cur) && !TRAILING_PUNCT.test(next)) || OPEN_BRACKET.test(next)) {
+      out.push(cur);
+      cur = "";
+      continue;
+    }
+    if (cur.length >= 2 && TRAILING_PARTICLE.test(cur) && CONTENT_HEAD.test(next)) {
+      out.push(cur);
+      cur = "";
+    }
+  }
+  if (cur) out.push(cur);
+  return out;
+};
+
+/** グラフの文字の下限。これより小さくすると動画で読めなくなる(実機で確認済み)。 */
+export const GRAPH_MIN_FONT = 36;
 
 // 半角数字 -> 全角 (日本語の文字と字面をそろえる)
 export const toFullWidthDigits = (s: string): string =>

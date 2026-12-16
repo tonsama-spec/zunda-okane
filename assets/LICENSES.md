@@ -51,6 +51,13 @@
 | 内容 | 配布元 | ライセンス |
 | --- | --- | --- |
 | ずんだもん / 四国めたん の音声 | VOICEVOX | 無料で商用利用可。**概要欄に "VOICEVOX:ずんだもん" "VOICEVOX:四国めたん" のクレジット表記が必要**。https://voicevox.hiroshiba.jp/term/ |
+| モブ役の音声(`天の声`=No.7 / `妻`=波音リツ / `同僚`=玄野武宏) | VOICEVOX | 同上。**使った回だけ、使った話者のクレジットを概要欄に足す**(例: `VOICEVOX:玄野武宏`)。使っていない話者まで並べない |
+| あんこもん の音声 | VOICEVOX 公式キャラクター https://voicevox.hiroshiba.jp/product/ankomon/ | 無料で商用利用可。**概要欄に "VOICEVOX:あんこもん" のクレジット表記が必要**。スタイルは「ノーマル」。規約: https://voicevox.hiroshiba.jp/term/ とキャラクター個別規約 | 2026-12-16 |
+| 春日部つむぎ の音声 | VOICEVOX 公式キャラクター | 無料で商用利用可。**概要欄に "VOICEVOX:春日部つむぎ" のクレジット表記が必要**。キャラクター利用規約: https://tsukushinyoki10.wixsite.com/ktsumugiofficial/利用規約 | 2026-12-16 |
+
+> **スタイルIDは未確認。** `python tools/list_voicevox_speakers.py あんこもん` で実物を見てから
+> `synthesize_voice.py` の `SPEAKERS` に登録する(推測で書かない。別人の声で合成されても
+> エラーにならないので気づけない)。
 
 ## BGM
 
@@ -112,6 +119,7 @@
 | --- | --- | --- | --- |
 | `assets/backgrounds/minchirie/*.jpg` (116点) | みんちりえ https://min-chi.material.jp/ | **商用利用可・クレジット表記不要・改変可**。素材そのものの再配布/再販は不可。1920x1080 JPEG | 2026-12-15 |
 | `assets/irasutoya/*.png` (90点) | いらすとや https://www.irasutoya.com/ | 無料。ただし**商用利用は1素材21点まで**、素材自体の販売・再配布は不可。利用規約: https://www.irasutoya.com/p/terms.html | 本紹介チャンネルからの引き継ぎ |
+| `assets/irasutoya/icon_business_man07.png` | いらすとや https://www.irasutoya.com/ | 同上(無料・商用利用は1素材21点まで)。モブ役「同僚」の顔アイコンとして使用。`remotion/public/characters/mob/colleague_business_man.png` に同じ画像のgit管理コピーあり | 2026-12-16 |
 | `assets/irasutoya/apron_woman_smile.png` | いらすとや https://www.irasutoya.com/2015/03/blog-post_121.html | 同上(無料・商用利用は1素材21点まで)。モブ役「妻」の立ち絵として使用。`remotion/public/characters/mob/wife_apron_woman.png` に同じ画像のgit管理コピーあり | 2026-12-15 |
 | `assets/backgrounds/study_room_night.png` | (本紹介チャンネルからの引き継ぎ。生成画像の可能性あり) | **要確認** | — |
 | `assets/backgrounds/rokunin-no-usotsuki.png` | (同上) | **要確認** | — |

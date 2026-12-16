@@ -101,6 +101,8 @@ export type CharLayout = {
   height: number; // 全身の高さ(px)。大きいほど大写しになる
   sideOffset: number; // 画面端からの位置。負の値で画面外にはみ出して見切れる
   bottomOffset: number; // 画面下端からの沈み込み。負の値で脚が見切れる
+  /** 画面中央に置く(その場面に1人しかいない「一人語り」用)。side/sideOffsetは無視される */
+  center?: boolean;
 };
 
 // セリフが切り替わった瞬間に大きさ・位置が飛ばないよう、最初の数フレームで前の値から寄せる。
@@ -120,6 +122,60 @@ const useSettle = (from: number, to: number, settleFrames: number): number => {
 // 見せようとするほど全身の横幅まで一緒に広がり、めたんの髪が画面を埋め尽くして
 // ずんだもんが隠れる事故が起きた。ここでは「全身を height の高さで描き、その分だけ
 // 下にずらす」だけにして、横幅が高さに比例する以上には増えないようにしている。
+/**
+ * 立ち絵を持たないモブ役のうち、顔画像が登録されているもの(同僚など)。
+ *
+ * 丸く切り抜いた小さいアイコンではなく、**画像をそのまま**キャラと同じくらいの
+ * 大きさで、キャラと同じように床に立たせる(2026-12-16にユーザー指摘で変更)。
+ * 口パク・まばたきの素材は無いので、喋っているあいだだけゆっくり上下に揺らす。
+ */
+/**
+ * 立ち絵の待機モーション(ゆっくりした上下のゆらぎ)。
+ *
+ * **セリフをまたいで位相を連続させる**のが肝。`useCurrentFrame()` はセリフごとの
+ * Sequence の中では 0 から数え直すので、そのまま使うと行が変わるたびに揺れが
+ * 初期位置へ戻り、立ち位置が数px飛んでちらつく(2026-12-16にユーザー指摘)。
+ * 呼び出し側から `timeOffset`(そのセリフが動画全体の何フレーム目から始まるか)を
+ * もらって足し、動画の頭から通した時計で揺らす。
+ *
+ * 速さと振れ幅は喋っていても変えない。変えるとその瞬間に位置が飛ぶため。
+ * 「今喋っているのは誰か」は口パクと吹き出しで分かる。
+ */
+const useIdleBob = (timeOffset: number, phase: number): number => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  return Math.sin(((frame + timeOffset) / fps) * 1.9 + phase) * 5;
+};
+
+export const MobPortrait: React.FC<{
+  src: string;
+  side: "left" | "right";
+  height: number;
+  sideOffset: number;
+  bottomOffset: number;
+  speaking: boolean;
+  /** そのセリフが動画全体の何フレーム目から始まるか(揺れを行またぎで連続させる) */
+  timeOffset: number;
+}> = ({ src, side, height, sideOffset, bottomOffset, speaking, timeOffset }) => {
+  const bob = useIdleBob(timeOffset, 2.2);
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        bottom: bottomOffset,
+        [side]: sideOffset,
+        height,
+        transform: `translateY(${bob}px)`,
+        transformOrigin: "bottom center",
+        zIndex: speaking ? 5 : 4,
+      }}
+    >
+      <Img src={staticFile(src)} style={{ height: "100%", width: "auto", display: "block" }} />
+    </div>
+  );
+};
+
 export const SkitCharacter: React.FC<{
   speaker: Speaker;
   emotion: Emotion;
@@ -133,6 +189,8 @@ export const SkitCharacter: React.FC<{
   /** 驚いた瞬間に跳ねる + ずんだもんは手を挙げる */
   startle?: boolean;
   zIndex?: number;
+  /** そのセリフが動画全体の何フレーム目から始まるか(揺れを行またぎで連続させる) */
+  timeOffset: number;
 }> = ({
   speaker,
   emotion,
@@ -145,6 +203,7 @@ export const SkitCharacter: React.FC<{
   talkDelayFrames = 0,
   startle = false,
   zIndex = 4,
+  timeOffset,
 }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
@@ -156,7 +215,8 @@ export const SkitCharacter: React.FC<{
   const width = Math.round(height * ASPECT[speaker]);
 
   // 喋っている側だけ、ゆっくり上下に揺れる(立ち絵が完全に静止していると人形に見える)。
-  const bob = speaking ? Math.sin((frame / fps) * 2.6) * 7 : Math.sin((frame / fps) * 1.6) * 3;
+  // 待機の揺れ。左右で位相をずらして、2人が同じ動きで揃わないようにする。
+  const bob = useIdleBob(timeOffset, speaker === "metan" ? 1.1 : 0);
 
   // 驚いた瞬間のひと跳ね。最初の0.5秒で跳ねて着地する。
   const hop = startle
@@ -176,14 +236,22 @@ export const SkitCharacter: React.FC<{
         })
       : 0;
 
-  const flip = side === "left"; // 左に置く側だけ反転して向かい合わせる
+  // 左に置く側だけ反転して向かい合わせる。中央配置のときは反転しない
+  // (向かい合う相手がいないので、素材そのままの向きが自然)。
+  const flip = !layout.center && side === "left";
+
+  // 中央配置は marginLeft で寄せる。transform は揺れ(bob/hop)で使っているので、
+  // ここで translateX を足すと打ち消し合って縦揺れが壊れる。
+  const posStyle: React.CSSProperties = layout.center
+    ? { left: "50%", marginLeft: -Math.round(width / 2) }
+    : { [side]: sideOffset };
 
   return (
     <div
       style={{
         position: "absolute",
         bottom: bottomOffset,
-        [side]: sideOffset,
+        ...posStyle,
         width,
         height,
         transform: `translateY(${bob + hop}px)`,
