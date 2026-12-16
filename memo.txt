@@ -1,0 +1,43 @@
+ いろいろ設定ファイルが増えてきてトークン消費量えぐいのでどうにか少なくなるように整理したい
+
+どこが効いているか測ります。毎ターン読まれるものと呼んだときだけ読まれるもので効き方が全然違うので。
+
+  Ran 2 shell commands
+
+測定結果が出ました。効くのは**CLAUDE.md（毎セッション常駐）とスキルの説明文（毎ターン再送）**です。現状を確認します。
+
+  Read 1 file, ran 1 shell command
+
+計測どおり、**CLAUDE.md（7,755文字・常時コンテキスト常駐）**が最大の的です。削る前に、理由がスキル側に残っているか確認します。
+
+  Ran 2 shell commands
+
+「言い切ってよい内容」だけスキル側に無いので、先に移します。
+
+  Ran 1 shell command
+
+● Write(CLAUDE.md)
+Error writing file
+1 skill available
+
+  Ran 2 shell commands
+
+ユーザーのコミットでタイムスタンプが変わっただけでした。Bashで書き換えます。
+
+  Ran 2 shell commands
+
+次に毎ターン再送されるスキルの説明文を詰めます（3つで807文字）。
+
+  Ran 2 shell commands
+
+最後に zundamon-skit-writer（39,898文字・最大）を分割します。
+
+  Ran 1 shell command
+3 skills available
+You've hit your session limit · resets 6:40pm (Asia/Tokyo)
+Continuing automatically at 6:40pm · esc to cancel
+/usage-credits to continue now
+
+● Usage limit reached · continuing automatically at 6:40pm · esc or type to cancel
+
+✻ Sautéed for 2m 57s · done 17:13
