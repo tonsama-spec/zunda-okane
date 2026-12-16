@@ -14,7 +14,7 @@
 (何を使っているかの一覧＝マニフェストだけをgitで持つ)。
 
 - `assets/backgrounds/minchirie/` (116点) — git管理外。`python tools/fetch_assets.py` で取得
-- `assets/se/lab/` (33点) — git管理外。同上
+- `assets/se/lab/` (36点) — git管理外。同上
 
 **手元の149点はすべて `tools/fetch_assets.py` のマニフェストに載っている**(2026-12-15 時点で
 `--list` が149件・欠けなしを確認済み)。消えても `python tools/fetch_assets.py` で元に戻る。
@@ -94,7 +94,7 @@
 
 | 保存先 | 配布元 | ライセンス | 取得日 |
 | --- | --- | --- | --- |
-| `assets/se/lab/*.mp3` (33点) | 効果音ラボ https://soundeffect-lab.info/ | **商用利用無料・クレジット表記/リンク不要**。素材そのものの再配布は不可。利用規約: https://soundeffect-lab.info/agreement/ | 2026-12-15 |
+| `assets/se/lab/*.mp3` (36点) | 効果音ラボ https://soundeffect-lab.info/ | **商用利用無料・クレジット表記/リンク不要**。素材そのものの再配布は不可。利用規約: https://soundeffect-lab.info/agreement/ | 2026-12-15 |
 
 > 本紹介チャンネルから引き継いだ `jaan.mp3` / `nyu.mp3` も配布元は効果音ラボだった。
 > 配布元のファイルとバイト一致することを確認したうえで、正式名の
